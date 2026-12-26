@@ -40,7 +40,7 @@ export interface ToolEntry extends EntryBase {
   inputSummary: string;
   state: ToolState;
   stamp: StampKind | null;
-  policy: { decision: PolicyDecision; policyId: string; message: string } | null;
+  policy: { decision: PolicyDecision; policyId: string; message: string; exitCode: number | null } | null;
   approval: ApprovalInfo | null;
   result: { ok: boolean; summary: string; ms: number; retries: number; tags: string[] } | null;
   updatedTs: string;
@@ -251,7 +251,7 @@ export function foldRunEvents(input: readonly RunEvent[]): RunView {
       case "policy": {
         const entry = tools.get(ev.callId);
         if (!entry) break;
-        entry.policy = { decision: ev.decision, policyId: ev.policyId, message: ev.message };
+        entry.policy = { decision: ev.decision, policyId: ev.policyId, message: ev.message, exitCode: ev.exitCode ?? null };
         entry.updatedTs = ev.ts;
         if (ev.decision === "blocked") {
           entry.state = "blocked";

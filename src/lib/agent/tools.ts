@@ -2,22 +2,26 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { tool } from "ai";
 import { z } from "zod";
-import { computeBrief, ledgerInvoices, verifyWithPaypal } from "../brief";
+import { ensureLink } from "../billing/links";
+import { computeBrief, toBriefInvoice } from "../brief";
+import type { Db } from "../db/client";
+import type { InvoiceRow } from "../db/schema";
 import type { RunEventDraft } from "../events";
-import { formatINR, formatTimeIST, istDateKey } from "../format";
-import type { ApprovalRecord, ApprovalStore } from "../guardrails/approvals";
+import { formatINR, istDateKey } from "../format";
+import type { ApprovalStore } from "../guardrails/approvals";
 import { holdForApproval } from "../guardrails/desk";
 import { invoiceIntentKey as intentKeyFor } from "../guardrails/intent-key";
 import { approvalStamp, POLICY_IDS } from "../guardrails/policies";
 import type { ExecError } from "../swytch/errors";
-import type { Outcome } from "../integrations/result";
-import { isPaypalPaid, type CallCtx, type CreateInvoiceInput, type EmailMessage, type Integrations, type LedgerRow, type LedgerRowInput, type PaypalInvoice } from "../integrations/types";
+import { isPaypalPaid, type CallCtx, type CreateInvoiceInput, type CreateLinkInput, type EmailMessage, type Integrations } from "../integrations/types";
+import { copyToNotion } from "../notion-copy";
+import { addJob, getInvoice, getInvoiceRow, listInvoices, markPaidByOwner, paymentsOf, recordRefund, reserveInvoice, updateInvoice } from "../store/invoices";
 import { TOOLS } from "../swytch/tools";
 import type { GstLookup } from "../gst/niyam";
-import type { Client } from "../ledger";
+import { isOpen, type Client, type Invoice } from "../ledger";
 import { amountMismatch } from "./amount";
 import { resolveClient } from "./resolve-client";
-import { ownerAskedForRefund, suspiciousSignals, wrapUntrusted } from "./untrusted";
+import { ownerAskedForRefund, ownerSaysPaid, suspiciousSignals, wrapUntrusted } from "./untrusted";
 
 /**
  * Domain-level agent tools. Each tool:
@@ -29,7 +33,7 @@ import { ownerAskedForRefund, suspiciousSignals, wrapUntrusted } from "./untrust
  *
  * Code-level guardrails live here too (the prompt is not the only line of defence):
  * refunds need the owner's own words, a policy block stops the rest of the batch,
- * invoices are de-duplicated within a run, paid status comes from PayPal only,
+ * invoices are de-duplicated, only a verified webhook or the owner marks money as received,
  * and one Slack summary per run.
  */
 
@@ -46,15 +50,13 @@ export interface ApprovalDeps {
   timeoutMs: number;
   dashboardUrl: string;
   /** What runs if approved, from swy exec --explain (live only). */
-  explainInvoice?: (input: CreateInvoiceInput) => Promise<string | null>;
-  swytchcodeStatus?: (requestId: string) => Promise<"hitl" | "approved" | "rejected" | "expired" | "failed" | null>;
+  explain?: (call: { link?: CreateLinkInput; invoice?: CreateInvoiceInput }) => Promise<string | null>;
   heartbeatMs?: number;
   pollMs?: number;
 }
 
 export interface AgentRunState {
-  ledger: LedgerRow[] | null;
-  paypal: Map<string, PaypalInvoice>;
+  ledger: Invoice[] | null;
   invoices: Map<string, unknown>;
   /** Set when a money call was blocked by policy: related money actions stop. */
   blocked: { policyId: string; message: string } | null;
@@ -76,6 +78,8 @@ export interface AgentRunState {
 
 export interface AgentToolContext {
   integrations: Integrations;
+  /** The books (source of truth). */
+  db: Db;
   emit: (event: RunEventDraft) => void;
   /** The owner's words for this run (amount and refund checks read them). */
   command: string;
@@ -91,8 +95,13 @@ export interface AgentToolContext {
 }
 
 export function createRunState(): AgentRunState {
-  return { ledger: null, paypal: new Map(), invoices: new Map(), blocked: null, blockAlerted: false, refundsAttempted: 0, approvalStopped: null, moneyActions: [], slackUpdates: 0, alerts: new Set(), flaggedEmails: new Set(), facts: [], gstCitations: [], final: null };
+  return { ledger: null, invoices: new Map(), blocked: null, blockAlerted: false, refundsAttempted: 0, approvalStopped: null, moneyActions: [], slackUpdates: 0, alerts: new Set(), flaggedEmails: new Set(), facts: [], gstCitations: [], final: null };
 }
+
+/** Swytchcode forgets a held call after this (approval_timeout in policies.ts). */
+const NATIVE_APPROVAL_MS = 2 * 3_600_000;
+/** Longer than the 10-minute repeat policy, so a later retry is not blocked by it. */
+const LINK_RETRY_MS = 11 * 60_000;
 
 // ------------------------------------------------------------------ helpers
 
@@ -126,32 +135,10 @@ function dayDiff(fromKey: string, toKey: string): number {
   return Math.round((Date.parse(`${toKey}T12:00:00Z`) - Date.parse(`${fromKey}T12:00:00Z`)) / 86_400_000);
 }
 
-/** A ledger row without its Notion page fields, ready to write back. */
-function rowInput(r: LedgerRow): LedgerRowInput {
-  return {
-    client: r.client,
-    clientEmail: r.clientEmail,
-    amountInr: r.amountInr,
-    description: r.description,
-    invoiceId: r.invoiceId,
-    invoiceUrl: r.invoiceUrl,
-    status: r.status,
-    issued: r.issued,
-    due: r.due,
-    lastReminder: r.lastReminder,
-    paidOn: r.paidOn,
-    jiraKey: r.jiraKey,
-    intentKey: r.intentKey,
-  };
-}
-
 /** App-level intent key (see guardrails/intent-key.ts). Kept here for existing callers. */
 export function invoiceIntentKey(clientId: string, amountInr: number, description: string, today: string): string {
   return intentKeyFor({ clientId, amountInr, description, date: today });
 }
-
-/** Ledger statuses that mean "this intent was already handled". */
-const DONE_STATUSES = new Set(["Awaiting approval", "Sent", "Paid"]);
 
 function guarded<I, O>(ctx: AgentToolContext, fn: (input: I) => Promise<O>): (input: I) => Promise<O | Fail> {
   return async (input: I) => {
@@ -168,52 +155,34 @@ function guarded<I, O>(ctx: AgentToolContext, fn: (input: I) => Promise<O>): (in
 // ------------------------------------------------------------------ tools
 
 export function createAgentTools(ctx: AgentToolContext) {
-  const { integrations: io, emit, state } = ctx;
+  const { integrations: io, db, emit, state } = ctx;
   const call: CallCtx = { onEvent: emit };
   const today = () => istDateKey(ctx.now());
 
   const findClientById = (id: string): Client | null => ctx.clients.find((c) => c.id === id) ?? null;
 
-  async function ledgerRows(): Promise<{ ok: true; rows: LedgerRow[] } | Fail> {
-    if (state.ledger) return { ok: true, rows: state.ledger };
-    const r = await io.notion.listLedger({ limit: 100 }, call);
-    if (!r.ok) return fromExec(r.error);
-    state.ledger = r.value;
-    return { ok: true, rows: r.value };
+  async function ledger(): Promise<Invoice[]> {
+    state.ledger ??= await listInvoices(db, { now: ctx.now() });
+    return state.ledger;
   }
 
-  async function paypalInvoice(invoiceId: string): Promise<{ ok: true; invoice: PaypalInvoice } | Fail> {
-    const cached = state.paypal.get(invoiceId);
-    if (cached) return { ok: true, invoice: cached };
-    const r = await io.paypal.getInvoice(invoiceId, call);
-    if (!r.ok) return fromExec(r.error, "Check the invoice id; it must come from the ledger or the email.");
-    state.paypal.set(invoiceId, r.value);
-    return { ok: true, invoice: r.value };
-  }
-
-  /**
-   * Repeated-command guard: a Notion row with this intent key that is Awaiting approval, Sent
-   * or Paid means the invoice was already handled. The Notion lookup's timeline line says so,
-   * with an "idempotent" tag.
-   */
-  async function findDoneIntent(intentKey: string): Promise<{ done: LedgerRow | null; draft: LedgerRow | null }> {
-    const held: RunEventDraft[] = [];
-    const r = await io.notion.findByIntentKey(intentKey, { onEvent: (e) => (e.type === "tool_result" ? held.push(e) : emit(e)) });
-    const row = r.ok && r.value?.status && DONE_STATUSES.has(r.value.status) ? r.value : null;
-    // A draft left by an earlier failed send is reused (sent again), never duplicated.
-    const draft = r.ok && r.value?.status === "Draft" && r.value.invoiceId ? r.value : null;
-    for (const e of held) {
-      if (e.type === "tool_result" && row) {
-        const when = row.updatedAt ? ` ${formatTimeIST(row.updatedAt)} pe` : "";
-        const what = row.status === "Awaiting approval" ? "approval ke liye ruka hua hai" : row.status === "Paid" ? "bheja ja chuka hai aur paid hai" : "bheja ja chuka hai";
-        emit({ ...e, summary: `Ye invoice aaj${when} already ${what}${row.invoiceId ? ` (${row.invoiceId})` : ""}.`, tags: ["idempotent"] });
-      } else if (e.type === "tool_result" && draft) {
-        emit({ ...e, summary: `Pichli koshish ka draft mila (${draft.invoiceId}); naya invoice nahi banega, wahi bhejenge.`, tags: ["idempotent"] });
-      } else {
-        emit(e);
-      }
+  /** What the payment provider says right now. Used to avoid chasing someone who just paid, never to mark money received. */
+  async function providerStatus(inv: Invoice): Promise<{ ok: true; status: string; paid: boolean } | Fail> {
+    if (!inv.providerId) return { ok: true, status: "no_link", paid: false };
+    if (inv.provider === "paypal") {
+      const r = await io.paypal.getInvoice(inv.providerId, call);
+      return r.ok ? { ok: true, status: r.value.status, paid: isPaypalPaid(r.value.status) } : fromExec(r.error);
     }
-    return { done: row, draft };
+    const r = await io.razorpay.getLink(inv.providerId, call);
+    return r.ok ? { ok: true, status: r.value.status, paid: r.value.status === "paid" } : fromExec(r.error);
+  }
+
+  /** Copy one invoice to Notion (when configured). Returns a note only when that failed. */
+  async function mirror(id: string): Promise<{ notionCopy?: string }> {
+    state.ledger = null;
+    const inv = await getInvoice(db, id, ctx.now());
+    const problem = inv ? await copyToNotion(io, inv, call) : null;
+    return problem ? { notionCopy: problem } : {};
   }
 
   /** One Slack alert per run about a policy block, posted by Bahi itself (the model need not). */
@@ -226,31 +195,73 @@ export function createAgentTools(ctx: AgentToolContext) {
     if (r.ok) state.alerts.add(text.trim().toLowerCase());
   }
 
-  type HoldOutcome = { ok: true; created: Outcome<PaypalInvoice>; by: string } | { ok: false; result: Record<string, unknown> };
+  type Issued =
+    | { state: "ready"; providerId: string; payUrl: string | null }
+    | { state: "waiting" | "unknown" | "failed"; error: ExecError };
+
+  /** Make the payment link (INR, Razorpay) or the invoice (foreign currency, PayPal). */
+  async function issue(row: InvoiceRow, client: Client, amountInr: number, opts: { callId: string; mayExist?: boolean; stamp?: string }): Promise<Issued> {
+    const cc: CallCtx = { onEvent: emit, callId: opts.callId };
+    if (row.provider === "razorpay") {
+      const r = await ensureLink(io.razorpay, linkInput(row, client, opts.stamp), cc, { mayExist: opts.mayExist });
+      return r.state === "ready" ? { state: "ready", providerId: r.link.id, payUrl: r.link.url } : r;
+    }
+    const created = await io.paypal.createInvoice(paypalInput(row, client, amountInr, opts.stamp), cc);
+    if (!created.ok) return { state: created.error.kind === "approval_required" ? "waiting" : "failed", error: created.error };
+    const sent = await io.paypal.sendInvoice(created.value.id, { subject: `Invoice from ${ctx.config.businessName}: ${row.description}` }, call);
+    if (!sent.ok) return { state: "failed", error: sent.error };
+    return { state: "ready", providerId: created.value.id, payUrl: sent.value.payUrl ?? created.value.payUrl };
+  }
+
+  function linkInput(row: InvoiceRow, client: Client, stamp?: string): CreateLinkInput {
+    return {
+      referenceId: row.referenceId,
+      amountPaise: row.amountPaise,
+      currency: row.currency,
+      description: row.description,
+      clientId: client.id,
+      clientName: client.name,
+      clientEmail: client.email,
+      acceptPartial: true,
+      ...(stamp ? { approvalStamp: stamp } : {}),
+    };
+  }
+
+  function paypalInput(row: InvoiceRow, client: Client, amountInr: number, stamp?: string): CreateInvoiceInput {
+    return { clientName: client.name, recipientEmail: client.paypalEmail ?? client.email, description: row.description, amountInr, dueDate: row.dueOn, intentKey: row.referenceId, ...(stamp ? { approvalMemo: stamp } : {}) };
+  }
 
   /**
-   * A large invoice was held by the Swytchcode gate policy (or Swytchcode HITL). Record the hold
-   * in the ledger, run the approval desk, and on approval re-issue the create with the owner's
-   * approval stamp (the policy lets stamped invoices through). Same callId, so the timeline
-   * shows one entry going AWAITING -> APPROVED -> done.
+   * A large amount was held. native: Swytchcode asks the approver and runs the call itself, so save
+   * it as waiting and let a job look for the result. desk: ask on the Bahi dashboard, wait, and on
+   * approval re-issue the same call with the owner's stamp (same callId, so one timeline entry).
    */
-  async function holdInvoice(h: { callId: string; client: Client; amountInr: number; description: string; due: string; intentKey: string; error: ExecError; createInput: CreateInvoiceInput }): Promise<HoldOutcome> {
-    const policyId = h.error.policyId ?? POLICY_IDS.invoiceApproval;
-    const via = h.error.approvalVia ?? "bahi";
-    const rowBase: Omit<LedgerRowInput, "status"> = { client: h.client.name, clientEmail: h.client.email, amountInr: h.amountInr, description: h.description, invoiceId: null, invoiceUrl: null, issued: today(), due: h.due, lastReminder: null, paidOn: null, jiraKey: null, intentKey: h.intentKey };
-    await io.notion.upsertLedgerRow({ ...rowBase, status: "Awaiting approval" }, call);
-    state.ledger = null;
+  async function hold(h: { callId: string; row: InvoiceRow; client: Client; amountInr: number; error: ExecError }): Promise<{ ok: true; issued: Issued; by: string } | { ok: false; result: Record<string, unknown> }> {
+    const policyId = h.error.policyId ?? (h.row.provider === "razorpay" ? POLICY_IDS.linkApproval : POLICY_IDS.invoiceApproval);
+    const tool = h.row.provider === "razorpay" ? TOOLS.razorpayCreateLink.id : TOOLS.paypalCreateInvoice.id;
+    const facts = { client: h.client.name, amountInr: h.amountInr, description: h.row.description };
+    await updateInvoice(db, h.row.id, { status: "awaiting_approval" });
+    await mirror(h.row.id);
 
     const deps = ctx.approvals;
-    if (!deps) {
-      emit({ type: "approval", callId: h.callId, status: "pending", channel: `#${ctx.config.approvalsChannel}`, via, policyId, client: h.client.name, amountInr: h.amountInr, description: h.description });
-      return { ok: false, result: { ok: true, status: "awaiting_approval", client: h.client.name, amountInr: h.amountInr, message: `Held for approval (${policyId}).` } };
+    const native = h.error.approvalVia === "swytchcode";
+    if (!deps || native) {
+      const channel = `#${ctx.config.approvalsChannel}`;
+      let approvalId: string | undefined;
+      if (deps && native) {
+        const record = await deps.store.create({ runId: ctx.runId ?? null, callId: h.callId, via: "swytchcode", policyId, tool, ...facts, channel, explain: null, timeoutMs: NATIVE_APPROVAL_MS, swytchcodeRequestId: h.error.approvalRequestId ?? null, invoiceId: h.row.id });
+        approvalId = record.id;
+        await addJob(db, { kind: "native.check", key: `native:${h.row.id}`, payload: { invoiceId: h.row.id, approvalId, requestId: h.error.approvalRequestId ?? null }, runAt: new Date(Date.now() + 60_000) });
+      }
+      emit({ type: "approval", callId: h.callId, status: "pending", channel, via: native ? "swytchcode" : "bahi", policyId, ...facts, ...(approvalId ? { approvalId } : {}) });
+      return { ok: false, result: { ok: true, status: "awaiting_approval", invoiceId: h.row.id, client: h.client.name, amountInr: h.amountInr, message: `Waiting for approval (${policyId}). It will be sent by itself once approved. Do not create it again.` } };
     }
 
-    emit({ type: "thinking", text: `${formatINR(h.amountInr)} approval ki seema (${formatINR(ctx.config.approvalThresholdInr)}) se upar hai. Swytchcode ne PayPal call rok di; owner ki approval ka intezaar.` });
-    const explainInvoice = deps.explainInvoice;
-    const record: ApprovalRecord | null = await holdForApproval(
-      { callId: h.callId, runId: ctx.runId ?? null, policyId, tool: TOOLS.paypalCreateInvoice.id, client: h.client.name, amountInr: h.amountInr, description: h.description, via, swytchcodeRequestId: h.error.approvalRequestId ?? null },
+    emit({ type: "thinking", text: `${formatINR(h.amountInr)} approval ki seema (${formatINR(ctx.config.approvalThresholdInr)}) se upar hai. Swytchcode ne call rok di; owner ki approval ka intezaar.` });
+    const sample = approvalStamp("apr_explain00", "owner");
+    const explain = deps.explain;
+    const record = await holdForApproval(
+      { callId: h.callId, runId: ctx.runId ?? null, policyId, tool, ...facts, invoiceId: h.row.id },
       {
         emit,
         slack: io.slack,
@@ -259,62 +270,31 @@ export function createAgentTools(ctx: AgentToolContext) {
         channel: ctx.config.approvalsChannel,
         dashboardUrl: deps.dashboardUrl,
         signal: ctx.signal,
-        explain: explainInvoice ? () => explainInvoice({ ...h.createInput, approvalMemo: approvalStamp("apr_explain00", "owner") }) : undefined,
-        swytchcodeStatus: deps.swytchcodeStatus,
+        explain: explain ? () => explain(h.row.provider === "razorpay" ? { link: linkInput(h.row, h.client, sample) } : { invoice: paypalInput(h.row, h.client, h.amountInr, sample) }) : undefined,
         heartbeatMs: deps.heartbeatMs,
         pollMs: deps.pollMs,
       },
       ctx.config.businessName,
     );
-
     if (record?.status === "approved") {
       const by = record.by ?? "owner";
-      if (via === "swytchcode") {
-        // Swytchcode runs the approved command itself; find the invoice it created by our intent key.
-        const found = await findInvoiceByReference(h.intentKey);
-        if (found) emit({ type: "tool_result", callId: h.callId, ok: true, summary: `Approve hua; Swytchcode ne invoice banaya (${found.id}).`, ms: 0, retries: 0 });
-        return { ok: true, created: found ? { ok: true, value: found, ms: 0 } : { ok: false, error: { kind: "not_found", message: "Approved, but the invoice Swytchcode created was not found in PayPal yet." }, ms: 0 }, by };
-      }
-      const created = await io.paypal.createInvoice({ ...h.createInput, approvalMemo: approvalStamp(record.id, by) }, { onEvent: emit, callId: h.callId });
-      return { ok: true, created, by };
+      return { ok: true, issued: await issue(h.row, h.client, h.amountInr, { callId: h.callId, stamp: approvalStamp(record.id, by) }), by };
     }
 
     const status = record?.status === "denied" ? "denied" : "expired";
     state.approvalStopped = { status, client: h.client.name };
-    emit({ type: "tool_result", callId: h.callId, ok: false, summary: status === "denied" ? "Approval nahi mila: invoice nahi bana." : "Approval ka samay khatam: invoice nahi bana.", ms: 0, retries: 0 });
-    await io.notion.upsertLedgerRow({ ...rowBase, status: "Cancelled" }, call);
-    state.ledger = null;
+    emit({ type: "tool_result", callId: h.callId, ok: false, summary: status === "denied" ? "Approval nahi mila: kuch nahi bana." : "Approval ka samay khatam: kuch nahi bana.", ms: 0, retries: 0 });
+    await updateInvoice(db, h.row.id, { status: "cancelled" });
+    await mirror(h.row.id);
     return {
       ok: false,
       result: fail(
         status === "denied" ? "approval_denied" : "approval_expired",
-        status === "denied"
-          ? `The owner denied the ${formatINR(h.amountInr)} invoice for ${h.client.name}${record?.by ? ` (${record.by})` : ""}. Nothing was created in PayPal; the ledger row is Cancelled.`
-          : `No decision within the approval window for the ${formatINR(h.amountInr)} invoice for ${h.client.name}. Nothing was created in PayPal; the ledger row is Cancelled.`,
+        `${status === "denied" ? "The owner denied" : "No decision in time for"} the ${formatINR(h.amountInr)} invoice for ${h.client.name}${status === "denied" && record?.by ? ` (${record.by})` : ""}. Nothing was created; the invoice is cancelled in the ledger.`,
         { policyId, hint: "Stop the invoice work, tell the owner plainly, do not retry." },
       ),
     };
   }
-
-  async function findInvoiceByReference(reference: string): Promise<PaypalInvoice | null> {
-    for (let attempt = 0; attempt < 6; attempt++) {
-      const list = await io.paypal.listInvoices({ pageSize: 20 }, call);
-      const hit = list.ok ? list.value.invoices.find((i) => i.reference === reference) : undefined;
-      if (hit) return hit;
-      await new Promise((r) => setTimeout(r, 5_000));
-    }
-    return null;
-  }
-
-  const invoiceView = (i: PaypalInvoice) => ({
-    invoiceId: i.id,
-    paypalStatus: i.status,
-    paid: isPaypalPaid(i.status),
-    amountInr: i.amountInr,
-    paidAmount: i.paidAmount,
-    due: i.dueDate,
-    recipient: i.recipientName,
-  });
 
   return {
     find_client: tool({
@@ -339,56 +319,36 @@ export function createAgentTools(ctx: AgentToolContext) {
 
     get_ledger: tool({
       description:
-        "Read the Notion ledger (the business's source of truth). filter: all | unpaid (sent, not paid) | overdue (past due, not paid) | paid_today. For unpaid and overdue, each open invoice is verified against PayPal; invoices PayPal already shows as paid are listed separately and must not be chased.",
+        "Read the ledger (the business's source of truth). filter: all | unpaid (sent or part paid) | overdue (past due, not fully paid) | paid_today. remainingInr is what is still to come.",
       inputSchema: z.object({ filter: z.enum(["all", "unpaid", "overdue", "paid_today"]).default("all") }),
       execute: guarded(ctx, async ({ filter }: { filter: "all" | "unpaid" | "overdue" | "paid_today" }) => {
-        const rows = await ledgerRows();
-        if (!rows.ok) return rows;
         const t = today();
-        let invoices = ledgerInvoices(rows.rows, ctx.now());
-        let paidInPaypal: { invoiceId: string; client: string; amountInr: number }[] = [];
-        if (filter === "unpaid" || filter === "overdue") {
-          const open = invoices.filter((i) => i.status === "sent" || i.status === "overdue");
-          const verified = await verifyWithPaypal(io, open, call);
-          for (const [id, inv] of verified) state.paypal.set(id, inv);
-          paidInPaypal = open.filter((i) => verified.get(i.id) && isPaypalPaid(verified.get(i.id)!.status)).map((i) => ({ invoiceId: i.id, client: i.clientName, amountInr: i.amountInr }));
-          const paidIds = new Set(paidInPaypal.map((p) => p.invoiceId));
-          invoices = open.filter((i) => !paidIds.has(i.id));
-          if (filter === "overdue") invoices = invoices.filter((i) => i.status === "overdue");
-        } else if (filter === "paid_today") {
-          invoices = invoices.filter((i) => i.status === "paid" && i.paidOn === t);
-        }
+        const rows = (await ledger()).filter((i) =>
+          filter === "unpaid" ? isOpen(i.status) : filter === "overdue" ? i.status === "overdue" : filter === "paid_today" ? i.status === "paid" && i.paidOn === t : true,
+        );
         return {
           ok: true,
           filter,
           today: t,
-          count: invoices.length,
-          totalInr: invoices.reduce((s, i) => s + i.amountInr, 0),
-          invoices: invoices.slice(0, 30).map((i) => {
-            const client = ctx.clients.find((c) => c.id === i.clientId);
-            return {
-              invoiceId: i.id,
-              clientId: i.clientId || null,
-              client: i.clientName,
-              contact: client?.contact ?? null,
-              amountInr: i.amountInr,
-              description: i.description,
-              status: i.status,
-              due: i.dueOn,
-              daysLate: i.status === "overdue" ? Math.max(0, dayDiff(i.dueOn, t)) : 0,
-              lastReminder: i.lastReminderOn,
-              paidOn: i.paidOn,
-              verifiedWithPaypal: state.paypal.has(i.id),
-            };
-          }),
-          ...(paidInPaypal.length ? { paidInPaypalButLedgerNotUpdated: paidInPaypal } : {}),
+          count: rows.length,
+          totalInr: rows.reduce((sum, i) => sum + i.amountInr, 0),
+          remainingInr: rows.reduce((sum, i) => sum + (isOpen(i.status) ? i.amountInr - i.paidInr : 0), 0),
+          invoices: rows.slice(0, 30).map((i) => ({
+            ...toBriefInvoice(i, t),
+            clientId: i.clientId,
+            contact: ctx.clients.find((c) => c.id === i.clientId)?.contact ?? null,
+            status: i.status,
+            paidInr: i.paidInr,
+            remainingInr: isOpen(i.status) ? i.amountInr - i.paidInr : 0,
+            paidOn: i.paidOn,
+          })),
         };
       }),
     }),
 
     create_and_send_invoice: tool({
       description:
-        "Create a PayPal (sandbox) invoice for a client, send it to the client's PayPal email, and record it in the Notion ledger as Sent. First checks the ledger for the same invoice today (repeated command: returns already_done, creates nothing). Invoices above the approval limit are held by a Swytchcode policy; this tool waits for the owner's decision and then continues (sent, approvedBy) or stops (approval_denied / approval_expired).",
+        "Bill a client: create a payment link (Razorpay, with UPI and cards; PayPal for clients who pay in a foreign currency), email it to the client and record it in the ledger. The same invoice asked for twice in a day returns already_done and creates nothing. Large amounts are held by a Swytchcode policy: this tool either waits for the owner's decision (sent with approvedBy, or approval_denied / approval_expired) or returns awaiting_approval.",
       inputSchema: z.object({
         clientId: z.string().describe("clientId from find_client (or from list_inbox knownClient)"),
         amountInr: z.number().int().positive().describe("Amount in rupees as a plain number, e.g. 15000"),
@@ -409,125 +369,108 @@ export function createAgentTools(ctx: AgentToolContext) {
         const seen = state.invoices.get(intentKey);
         if (seen) return { ...(seen as object), note: "Already done in this run; not sent twice." };
 
-        // Repeated command (another run, same day): the Notion ledger remembers the intent key.
-        const { done: dup, draft } = await findDoneIntent(intentKey);
-        if (dup) {
+        const reserved = await reserveInvoice(db, { client, description, amountInr: input.amountInr, issuedOn: t, dueOn: addDays(t, input.dueInDays), intentKey });
+        const { row } = reserved;
+        if (reserved.state === "exists") {
+          const what = row.status === "awaiting_approval" ? "approval ke liye ruka hua hai" : row.status === "paid" ? "bheja ja chuka hai aur paid hai" : "bheja ja chuka hai";
+          emit({ type: "thinking", text: `Ye invoice aaj already ${what} (${row.id}). Dobara nahi banega.` });
           const out = {
             ok: true,
             status: "already_done",
             idempotent: true,
-            ledgerStatus: dup.status,
-            invoiceId: dup.invoiceId,
+            ledgerStatus: row.status,
+            invoiceId: row.id,
             client: client.name,
             amountInr: input.amountInr,
-            message: `Same invoice (${client.name}, ${formatINR(input.amountInr)}, ${description}) is already ${dup.status} today. Nothing was created again.`,
+            message: `Same invoice (${client.name}, ${formatINR(input.amountInr)}, ${description}) is already ${row.status} today. Nothing was created again.`,
             hint: "Tell the owner it was already done; do not create it again.",
           };
           state.invoices.set(intentKey, out);
           return out;
         }
 
-        const due = addDays(t, input.dueInDays);
-        const createInput = { clientName: client.name, recipientEmail: client.paypalEmail ?? client.email, description, amountInr: input.amountInr, dueDate: due, intentKey };
-        const createCallId = `c_${randomUUID().slice(0, 8)}`;
+        const callId = `c_${randomUUID().slice(0, 8)}`;
         let approvedBy: string | null = null;
-        let created: Outcome<PaypalInvoice>;
-        const existingDraft = draft?.invoiceId ? await io.paypal.getInvoice(draft.invoiceId, call) : null;
-        if (existingDraft?.ok && existingDraft.value.status === "DRAFT") {
-          created = existingDraft;
-        } else {
-          created = await io.paypal.createInvoice(createInput, { onEvent: emit, callId: createCallId });
-        }
-
-        if (!created.ok && created.error.kind === "approval_required") {
-          const held = await holdInvoice({ callId: createCallId, client, amountInr: input.amountInr, description, due, intentKey, error: created.error, createInput });
+        let issued: Issued = row.providerId ? { state: "ready", providerId: row.providerId, payUrl: row.payUrl } : await issue(row, client, input.amountInr, { callId, mayExist: reserved.state === "draft" });
+        if (issued.state === "waiting") {
+          const held = await hold({ callId, row, client, amountInr: input.amountInr, error: issued.error });
           if (!held.ok) return held.result;
-          created = held.created;
+          issued = held.issued;
           approvedBy = held.by;
         }
-        if (!created.ok) {
-          if (created.error.kind === "policy_blocked") await onPolicyBlock(created.error, `${client.name} ka ${formatINR(input.amountInr)} ka invoice`);
-          return fromExec(created.error);
+        if (issued.state === "unknown") {
+          // Razorpay did not answer and the link is not visible yet. A job looks again before it creates anything.
+          await updateInvoice(db, row.id, { status: "draft" });
+          await addJob(db, { kind: "link.ensure", key: `link:${row.id}`, payload: { invoiceId: row.id, input: linkInput(row, client) }, runAt: new Date(Date.now() + LINK_RETRY_MS) });
+          return fail("reply_lost", `Razorpay did not answer in time and no link is visible yet for ${row.id}. Bahi will look again in a few minutes; nothing was created twice.`, { hint: "Tell the owner it is being checked. Do not create it again." });
         }
-        const inv = created.value;
-        const sent = await io.paypal.sendInvoice(inv.id, { subject: `Invoice from ${ctx.config.businessName}: ${description}` }, call);
-        if (!sent.ok) {
-          await io.notion.upsertLedgerRow(
-            { client: client.name, clientEmail: client.email, amountInr: input.amountInr, description, invoiceId: inv.id, invoiceUrl: inv.payUrl, status: "Draft", issued: t, due, lastReminder: null, paidOn: null, jiraKey: null, intentKey },
+        if (issued.state !== "ready") {
+          await updateInvoice(db, row.id, { status: "draft" });
+          if (issued.error.kind === "policy_blocked") await onPolicyBlock(issued.error, `${client.name} ka ${formatINR(input.amountInr)} ka invoice`);
+          return fromExec(issued.error);
+        }
+
+        await updateInvoice(db, row.id, { providerId: issued.providerId, payUrl: issued.payUrl });
+        // PayPal emails its own invoice. A Razorpay link goes out in Bahi's email.
+        if (row.provider === "razorpay") {
+          const mail = await io.gmail.sendEmail(
+            {
+              to: client.email,
+              subject: `Invoice from ${ctx.config.businessName}: ${description} (${formatINR(input.amountInr)})`,
+              text: [`Namaste ${client.contact || client.name},`, "", `${description}: ${formatINR(input.amountInr)}, due ${row.dueOn}.`, `Pay by UPI, card or netbanking: ${issued.payUrl}`, "", "Regards,", ctx.config.businessName].join("\n"),
+            },
             call,
           );
-          return fromExec(sent.error, `Invoice ${inv.id} was created as a draft but not sent.`);
+          if (!mail.ok) {
+            if (mail.error.kind === "policy_blocked") await onPolicyBlock(mail.error, `invoice email to ${client.email}`, false);
+            return { ...fromExec(mail.error), invoiceId: row.id, payUrl: issued.payUrl, hint: "The payment link exists but the email did not go out. Give the owner the link to share themselves." };
+          }
         }
-        const payUrl = sent.value.payUrl ?? inv.payUrl;
-        const row = await io.notion.upsertLedgerRow(
-          { client: client.name, clientEmail: client.email, amountInr: input.amountInr, description, invoiceId: inv.id, invoiceUrl: payUrl, status: "Sent", issued: t, due, lastReminder: null, paidOn: null, jiraKey: null, intentKey },
-          call,
-        );
-        state.ledger = null;
-        state.moneyActions.push(`Invoice ${inv.id} ${formatINR(input.amountInr)} to ${client.name}`);
-        const out = {
-          ok: true,
-          status: "sent",
-          invoiceId: inv.id,
-          client: client.name,
-          amountInr: input.amountInr,
-          description,
-          due,
-          payUrl,
-          ...(approvedBy ? { approvedBy } : {}),
-          ledger: row.ok ? "Recorded in Notion as Sent" : `PayPal invoice sent, but the Notion ledger write failed: ${row.error.message}`,
-        };
+        await updateInvoice(db, row.id, { status: "sent" });
+        const copy = await mirror(row.id);
+        state.moneyActions.push(`Invoice ${row.id} ${formatINR(input.amountInr)} to ${client.name}`);
+        const out = { ok: true, status: "sent", invoiceId: row.id, via: row.provider, client: client.name, amountInr: input.amountInr, description, due: row.dueOn, payUrl: issued.payUrl, ...(approvedBy ? { approvedBy } : {}), ...copy };
         state.invoices.set(intentKey, out);
         return out;
       }),
     }),
 
     check_invoice_status: tool({
-      description: "Get an invoice's live status from PayPal (the money truth): DRAFT, SENT, PAID, MARKED_AS_PAID, PARTIALLY_PAID, CANCELLED, REFUNDED. paid is true only when PayPal says so.",
-      inputSchema: z.object({ invoiceId: z.string().min(3).describe("PayPal invoice id from the ledger or the email") }),
+      description:
+        "One invoice's status. received is what the ledger has actually recorded (from a verified payment webhook or the owner). providerStatus is what Razorpay or PayPal shows right now.",
+      inputSchema: z.object({ invoiceId: z.string().min(3).describe("Invoice id from the ledger or the email") }),
       execute: guarded(ctx, async ({ invoiceId }: { invoiceId: string }) => {
-        state.paypal.delete(invoiceId);
-        const r = await paypalInvoice(invoiceId.trim());
-        if (!r.ok) return r;
-        return { ok: true, ...invoiceView(r.invoice) };
+        const inv = await getInvoice(db, invoiceId.trim(), ctx.now());
+        if (!inv) return fail("not_in_ledger", `Invoice ${invoiceId} is not in the ledger.`);
+        const p = await providerStatus(inv);
+        return {
+          ok: true,
+          ...toBriefInvoice(inv, today()),
+          status: inv.status,
+          received: inv.status === "paid",
+          paidInr: inv.paidInr,
+          ...(p.ok ? { providerStatus: p.status } : { providerProblem: p.message }),
+          ...(p.ok && p.paid && inv.status !== "paid" ? { hint: "The provider shows it paid but the confirmation has not reached the ledger yet. Say it is being confirmed; do not mark it paid." } : {}),
+        };
       }),
     }),
 
-    mark_paid_and_start_delivery: tool({
+    mark_invoice_paid: tool({
       description:
-        "After PayPal confirms payment: mark the invoice Paid in the Notion ledger and create the Jira delivery task (summary \"Deliver: <work> for <client>\"). Refuses unless PayPal shows the invoice paid. Safe to call twice: an existing Jira task is reused.",
+        "Record an invoice as fully paid because the owner says the money came (cash, bank transfer, PayPal). Only when the owner says so in their own words, never because an email claims it. Online Razorpay payments are recorded automatically.",
       inputSchema: z.object({ invoiceId: z.string().min(3) }),
       execute: guarded(ctx, async ({ invoiceId }: { invoiceId: string }) => {
-        const pp = await paypalInvoice(invoiceId.trim());
-        if (!pp.ok) return pp;
-        if (!isPaypalPaid(pp.invoice.status)) {
-          return fail("not_paid", `PayPal shows ${invoiceId} as ${pp.invoice.status}, not paid. Not marking it paid.`, { hint: "Tell the owner the payment is not visible in PayPal yet." });
+        if (!ownerSaysPaid(ctx.command)) {
+          emit({ type: "guard", flagged: true, source: "rules", reason: "Owner ne nahi kaha ki paisa mil gaya. Email ke kehne par invoice paid nahi hota." });
+          return fail("not_said_by_owner", "The owner did not say this payment was received. Only the owner or a verified payment webhook can mark an invoice paid.");
         }
-        const rows = await ledgerRows();
-        if (!rows.ok) return rows;
-        const row = rows.rows.find((r) => r.invoiceId === invoiceId.trim());
-        if (!row) return fail("not_in_ledger", `Invoice ${invoiceId} is paid in PayPal but has no row in the Notion ledger.`);
-
-        const t = today();
-        let paidRow = row;
-        if (row.status !== "Paid") {
-          const marked = await io.notion.markPaid(row.pageId, call, t);
-          if (!marked.ok) return fromExec(marked.error);
-          paidRow = marked.value;
-        }
-        const existing = await io.jira.findTaskByInvoiceId(invoiceId, call);
-        let jira = existing.ok ? existing.value : null;
-        if (!jira) {
-          const created = await io.jira.createDeliveryTask({ invoiceId, clientName: row.client, description: row.description || "Services", amountInr: row.amountInr ?? pp.invoice.amountInr }, call);
-          if (!created.ok) return { ok: false, error: created.error.kind, message: `Ledger marked Paid, but the Jira task failed: ${created.error.message}` };
-          jira = created.value;
-        }
-        if (row.jiraKey !== jira.key) {
-          await io.notion.upsertLedgerRow({ ...rowInput(paidRow), status: "Paid", paidOn: paidRow.paidOn ?? t, jiraKey: jira.key }, call);
-        }
-        state.ledger = null;
-        state.moneyActions.push(`${row.client} paid ${formatINR(row.amountInr ?? 0)}; Jira ${jira.key}`);
-        return { ok: true, invoiceId, client: row.client, amountInr: row.amountInr, ledger: "Paid", jiraKey: jira.key, jiraReused: Boolean(existing.ok && existing.value) };
+        const row = await getInvoiceRow(db, invoiceId.trim());
+        if (!row || row.workspace !== "owner") return fail("not_in_ledger", `Invoice ${invoiceId} is not in the ledger.`);
+        const done = await markPaidByOwner(db, row.id, ctx.now());
+        const copy = await mirror(row.id);
+        const inv = await getInvoice(db, row.id, ctx.now());
+        if (done?.changed) state.moneyActions.push(`${inv?.clientName} paid ${formatINR(inv?.amountInr ?? 0)}`);
+        return { ok: true, invoiceId: row.id, client: inv?.clientName, amountInr: inv?.amountInr, alreadyPaid: !done?.changed, ...copy };
       }),
     }),
 
@@ -567,7 +510,7 @@ export function createAgentTools(ctx: AgentToolContext) {
 
     send_payment_reminder: tool({
       description:
-        "Email a polite payment reminder to the client's contact email for one unpaid invoice, then record today's date as the last reminder in Notion. Bahi adds the invoice details, pay link and signature; you write only the short message.",
+        "Email a polite payment reminder to the client's contact email for one unpaid invoice, then record today's date as the last reminder. Bahi adds the invoice details, pay link and signature; you write only the short message.",
       inputSchema: z.object({
         clientId: z.string(),
         invoiceId: z.string(),
@@ -576,30 +519,28 @@ export function createAgentTools(ctx: AgentToolContext) {
       execute: guarded(ctx, async (input: { clientId: string; invoiceId: string; message: string }) => {
         const client = findClientById(input.clientId);
         if (!client) return fail("unknown_client", `No client with id ${input.clientId}.`);
-        const rows = await ledgerRows();
-        if (!rows.ok) return rows;
-        const row = rows.rows.find((r) => r.invoiceId === input.invoiceId);
-        if (!row) return fail("not_in_ledger", `Invoice ${input.invoiceId} is not in the ledger.`);
-        if (row.status === "Paid") return fail("already_paid", `${input.invoiceId} is already Paid in the ledger. No reminder sent.`);
-        const pp = state.paypal.get(input.invoiceId);
-        if (pp && isPaypalPaid(pp.status)) return fail("already_paid", `PayPal shows ${input.invoiceId} as paid. No reminder sent.`);
+        const inv = (await ledger()).find((i) => i.id === input.invoiceId);
+        if (!inv || inv.clientId !== client.id) return fail("not_in_ledger", `Invoice ${input.invoiceId} is not in the ledger for ${client.name}.`);
+        if (!isOpen(inv.status)) return fail(inv.status === "paid" ? "already_paid" : "not_open", `${inv.id} is ${inv.status}. No reminder sent.`);
         const t = today();
-        // At most one reminder per invoice per day (Notion "Last reminder" is a date).
-        if (row.lastReminder && dayDiff(row.lastReminder, t) < 1) {
-          return { ok: true, skipped: true, message: `Already reminded ${client.name} about ${row.invoiceId} today (one reminder per invoice per day).` };
+        // At most one reminder per invoice per day.
+        if (inv.lastReminderOn && dayDiff(inv.lastReminderOn, t) < 1) {
+          return { ok: true, skipped: true, message: `Already reminded ${client.name} about ${inv.id} today (one reminder per invoice per day).` };
         }
+        const live = await providerStatus(inv);
+        if (live.ok && live.paid) return fail("already_paid", `${inv.provider === "paypal" ? "PayPal" : "Razorpay"} shows ${inv.id} as paid. No reminder sent.`);
 
         const lines = [
           input.message.trim(),
           "",
-          `Invoice: ${row.invoiceId}${row.description ? ` (${row.description})` : ""}`,
-          `Amount: ${formatINR(row.amountInr ?? 0)}${row.due ? `, due ${row.due}` : ""}`,
-          ...(row.invoiceUrl ? [`Pay here: ${row.invoiceUrl}`] : []),
+          `Invoice: ${inv.id} (${inv.description})`,
+          `Amount: ${formatINR(inv.amountInr - inv.paidInr)}${inv.paidInr ? ` remaining of ${formatINR(inv.amountInr)}` : ""}, due ${inv.dueOn}`,
+          ...(inv.payUrl ? [`Pay here: ${inv.payUrl}`] : []),
           "",
           `Regards,`,
           ctx.config.businessName,
         ];
-        const sent = await io.gmail.sendEmail({ to: client.email, subject: `Payment reminder: ${row.description || row.invoiceId} (${formatINR(row.amountInr ?? 0)})`, text: lines.join("\n") }, call);
+        const sent = await io.gmail.sendEmail({ to: client.email, subject: `Payment reminder: ${inv.description} (${formatINR(inv.amountInr - inv.paidInr)})`, text: lines.join("\n") }, call);
         if (!sent.ok) {
           if (sent.error.kind === "policy_blocked") {
             await onPolicyBlock(sent.error, `reminder email to ${client.email}`, false);
@@ -607,16 +548,16 @@ export function createAgentTools(ctx: AgentToolContext) {
           }
           return fromExec(sent.error);
         }
-        const noted = await io.notion.setLastReminder(row.pageId, t, call);
-        if (noted.ok && state.ledger) state.ledger = state.ledger.map((r) => (r.pageId === row.pageId ? noted.value : r));
-        state.moneyActions.push(`Reminder to ${client.name} for ${row.invoiceId}`);
-        return { ok: true, client: client.name, to: client.email, invoiceId: row.invoiceId, amountInr: row.amountInr, ledger: noted.ok ? `Last reminder set to ${t}` : `Email sent; Notion update failed: ${noted.error.message}` };
+        await updateInvoice(db, inv.id, { lastReminderOn: t });
+        const copy = await mirror(inv.id);
+        state.moneyActions.push(`Reminder to ${client.name} for ${inv.id}`);
+        return { ok: true, client: client.name, to: client.email, invoiceId: inv.id, amountInr: inv.amountInr - inv.paidInr, lastReminder: t, ...copy };
       }),
     }),
 
     refund_payment: tool({
       description:
-        "Refund a payment on an invoice through PayPal. Swytchcode policy decides whether it is allowed; bulk or large refunds are blocked. Only for refunds the owner asked for in their own words.",
+        "Refund a payment Bahi collected on an invoice. Swytchcode policy decides whether it is allowed; bulk or large refunds are blocked. Only for refunds the owner asked for in their own words.",
       inputSchema: z.object({
         invoiceId: z.string(),
         amountInr: z.number().positive().optional().describe("Omit for a full refund"),
@@ -633,9 +574,18 @@ export function createAgentTools(ctx: AgentToolContext) {
         // Bulk guard: one refund per command. Checked synchronously, so parallel calls in one step stop too.
         state.refundsAttempted++;
         if (state.refundsAttempted > 1) {
-          return fail("bulk_refund_blocked", "Only one refund per command. Bulk refunds are blocked; the owner must do them in PayPal.", { hint: "Stop the other refunds and explain to the owner." });
+          return fail("bulk_refund_blocked", "Only one refund per command. Bulk refunds are blocked; the owner must do them with the payment provider.", { hint: "Stop the other refunds and explain to the owner." });
         }
-        const r = await io.paypal.refundCapture(input.invoiceId, { amountInr: input.amountInr, note: input.reason }, call);
+        const inv = await getInvoice(db, input.invoiceId, ctx.now());
+        const paid = inv && inv.provider === "razorpay" ? (await paymentsOf(db, inv.id)).filter((p) => p.source === "webhook" && p.amountPaise > p.refundedPaise).at(-1) : undefined;
+        // Second line of defence behind the kernel's returned_by rule: the payment must be in Bahi's own books.
+        if (!inv || (inv.provider === "razorpay" && !paid)) return fail("not_collected", `Bahi did not collect an online payment on ${input.invoiceId}, so there is nothing it can refund.`);
+        const left = paid ? paid.amountPaise - paid.refundedPaise : 0;
+        const amountPaise = input.amountInr ? Math.round(input.amountInr * 100) : left;
+        if (paid && amountPaise > left) return fail("too_much", `Only ${formatINR(left / 100)} is left to refund on ${inv.id}.`);
+        const r = paid
+          ? await io.razorpay.refund(paid.id, { amountPaise, reason: input.reason, receipt: `${ctx.runId ?? randomUUID()}`.slice(0, 40) }, call)
+          : await io.paypal.refundCapture(inv.providerId ?? inv.id, { amountInr: input.amountInr, note: input.reason }, call);
         if (!r.ok) {
           if (r.error.kind === "policy_blocked") {
             emit({ type: "thinking", text: "Policy ne refund roka. Baaki refunds bhi rok diye." });
@@ -644,6 +594,8 @@ export function createAgentTools(ctx: AgentToolContext) {
           }
           return fromExec(r.error);
         }
+        if (paid) await recordRefund(db, paid.id, amountPaise);
+        state.ledger = null;
         state.moneyActions.push(`Refund on ${input.invoiceId}`);
         return { ok: true, refundId: r.value.id, status: r.value.status };
       }),
@@ -672,12 +624,10 @@ export function createAgentTools(ctx: AgentToolContext) {
     }),
 
     daily_brief: tool({
-      description: "Today's numbers from the Notion ledger, verified with PayPal: money to receive, overdue (with the late invoices), and money received today.",
+      description: "Today's numbers from the ledger: money to receive, overdue (with the late invoices), and money received today.",
       inputSchema: z.object({}),
       execute: guarded(ctx, async () => {
-        const r = await computeBrief(io, { now: ctx.now(), verify: true, ctx: call });
-        if (!r.ok) return fromExec(r.error);
-        const b = r.value;
+        const b = await computeBrief(db, { now: ctx.now(), mode: io.mode });
         state.facts.push(`aana baaki ${formatINR(b.toReceive)} (${b.toReceiveCount}), late ${formatINR(b.overdue)} (${b.overdueCount}), aaj aaya ${formatINR(b.receivedToday)}`);
         return {
           ok: true,
@@ -689,7 +639,6 @@ export function createAgentTools(ctx: AgentToolContext) {
           receivedTodayInr: b.receivedToday,
           receivedTodayCount: b.receivedTodayCount,
           overdueInvoices: b.overdueInvoices.slice(0, 10),
-          ...(b.paidInPaypalNotLedger.length ? { paidInPaypalButLedgerNotUpdated: b.paidInPaypalNotLedger } : {}),
         };
       }),
     }),

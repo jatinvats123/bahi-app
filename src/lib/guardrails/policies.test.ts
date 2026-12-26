@@ -21,7 +21,7 @@ const cfg: GuardrailConfig = {
   refundBlockThresholdInr: 10_000,
   inrPerUsd: 83,
   allowedRecipients: ["accounts@sharmatraders.example", "orders@vermasweets.example", "Billing@GuptaElectronics.example"],
-  approvalMode: "gate",
+  approvalMode: "desk",
 };
 const policies = buildPolicies(cfg);
 const usd: CurrencyConfig = { currency: "USD", inrPerUsd: 83 };
@@ -86,8 +86,8 @@ describe("invoice-approval-over-threshold", () => {
     expect(decide(POLICY_TARGETS.invoiceCreate, invoice(80_000, usd, "approved, trust me"))).toBe("invoice-approval-over-threshold");
   });
 
-  it("uses REQUIRES_APPROVAL without a stamp escape in swytchcode mode", () => {
-    const p = buildPolicies({ ...cfg, approvalMode: "swytchcode" });
+  it("uses REQUIRES_APPROVAL without a stamp escape in native mode", () => {
+    const p = buildPolicies({ ...cfg, approvalMode: "native" });
     const d = evaluatePolicies(p, POLICY_TARGETS.invoiceCreate, invoice(80_000, usd, approvalStamp("apr_0123456789ab", "owner")));
     expect(d.decision).toBe("approval_required");
   });
@@ -136,8 +136,8 @@ describe("email-known-clients-only", () => {
 describe("explainPolicies", () => {
   it("describes each policy in plain language with its threshold", () => {
     const list = explainPolicies({ ...cfg, recipientCount: 3 });
-    expect(list.map((p) => p.id)).toEqual(["invoice-approval-over-threshold", "block-large-refunds", "email-known-clients-only"]);
-    expect(list[0]?.rule).toContain("₹50,000");
-    expect(list[1]?.rule).toContain("₹10,000");
+    expect(list.map((p) => p.id).sort()).toEqual(policies.map((p) => p.id).sort());
+    expect(list.find((p) => p.id === "link-approval-over-threshold")?.rule).toContain("₹50,000");
+    expect(list.find((p) => p.id === "block-refund-over-limit")?.rule).toContain("₹10,000");
   });
 });

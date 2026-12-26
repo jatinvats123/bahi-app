@@ -1,5 +1,7 @@
 # Demo runbook
 
+> Written for the September 2026 demo. The PayPal-first and Jira steps no longer match the app; see PROGRESS.md, "Upgrade phase 1".
+
 For Jatin on demo day. Goal: the demo cannot fail on stage. If anything looks wrong, go to "When something fails" and pick the row; every row has a fix that takes under a minute.
 
 ## T-60 min: pre-demo checklist

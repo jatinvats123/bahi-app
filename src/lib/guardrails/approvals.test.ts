@@ -1,15 +1,16 @@
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+import { openEmbedded, type Db } from "../db/client";
 import { createApprovalStore } from "./approvals";
 
-const tmpFile = () => path.join(mkdtempSync(path.join(tmpdir(), "bahi-apr-")), "approvals.json");
+let db: Db;
+beforeAll(async () => {
+  db = await openEmbedded();
+}, 30_000);
 const base = { runId: "run_1", callId: "c_1", via: "bahi" as const, policyId: "invoice-approval-over-threshold", tool: "invoices.invoicing.invoices.create", client: "Verma Sweets", amountInr: 80_000, description: "Diwali order", channel: "#approvals", explain: null };
 
 describe("approval store", () => {
   it("creates, decides once, and refuses a second decision", async () => {
-    const store = createApprovalStore(tmpFile());
+    const store = createApprovalStore(db);
     const a = await store.create({ ...base, timeoutMs: 60_000 });
     expect(a).toMatchObject({ status: "pending", client: "Verma Sweets" });
     expect(a.id).toMatch(/^apr_[0-9a-f]{12}$/);
@@ -20,17 +21,16 @@ describe("approval store", () => {
 
   it("expires pending approvals past their deadline", async () => {
     let now = new Date("2026-09-26T06:00:00Z");
-    const store = createApprovalStore(tmpFile(), () => now);
+    const store = createApprovalStore(db, () => now);
     const a = await store.create({ ...base, timeoutMs: 1_000 });
     now = new Date(now.getTime() + 2_000);
     expect((await store.get(a.id))?.status).toBe("expired");
     expect(await store.decide(a.id, "approved", "late")).toMatchObject({ ok: false, reason: "expired" });
   });
 
-  it("wakes a waiter in another process (another store on the same file) and sends heartbeats", async () => {
-    const file = tmpFile();
-    const server = createApprovalStore(file);
-    const script = createApprovalStore(file);
+  it("wakes a waiter in another process (another store on the same database) and sends heartbeats", async () => {
+    const server = createApprovalStore(db);
+    const script = createApprovalStore(db);
     const a = await script.create({ ...base, timeoutMs: 60_000 });
     const ticks: number[] = [];
     const waiting = script.waitForDecision(a.id, { pollMs: 10, tickMs: 20, onTick: (s) => ticks.push(s) });
@@ -42,7 +42,7 @@ describe("approval store", () => {
   });
 
   it("expires the approval when the run is stopped", async () => {
-    const store = createApprovalStore(tmpFile());
+    const store = createApprovalStore(db);
     const a = await store.create({ ...base, timeoutMs: 60_000 });
     const ctl = new AbortController();
     const waiting = store.waitForDecision(a.id, { pollMs: 10, signal: ctl.signal });

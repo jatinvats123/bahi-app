@@ -27,7 +27,7 @@ async function main() {
   const record = flag("record");
   const recorded = new Map<string, unknown>();
   if (record) {
-    const scrub = createSanitizer({ keep: [env.BUSINESS_NAME, env.JIRA_PROJECT_KEY, env.SLACK_OPS_CHANNEL] });
+    const scrub = createSanitizer({ keep: [env.BUSINESS_NAME, env.SLACK_OPS_CHANNEL] });
     setExecTap(({ tool, data }) => {
       const name = recorded.has(tool) ? `${tool}.2` : tool;
       recorded.set(name, scrub(data));

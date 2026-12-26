@@ -1,12 +1,12 @@
 import { getEnv } from "../../env";
 import { istDateKey } from "../../format";
-import { deliverySummary, invoiceLabel } from "../jira/parse";
 import { preview } from "../slack/parse";
 import { LEDGER_TITLE } from "../notion/parse";
 import { failure, success } from "../result";
-import type { GmailAdapter, JiraAdapter, LedgerRow, NotionAdapter, PaypalAdapter, SlackAdapter } from "../types";
+import type { GmailAdapter, LedgerRow, NotionAdapter, PaypalAdapter, RazorpayAdapter, SlackAdapter } from "../types";
 import { gmailSendBody } from "../gmail/parse";
 import { invoiceCreateBody, refundBody } from "../paypal/body";
+import { linkCreateBody, linkRefundBody } from "../razorpay/parse";
 import { mockCall, mockWorld, nextId } from "./world";
 
 function currency() {
@@ -17,6 +17,35 @@ function currency() {
 /** Mock twins of the live adapters. Same interfaces, same events, fixture data. */
 
 const DAY_MS = 86_400_000;
+
+/** Razorpay twin: same bodies, same policies, links kept in memory. */
+export function createRazorpayMock(): RazorpayAdapter {
+  const missing = (id: string) => failure<never>({ kind: "not_found", message: `Razorpay: ${id} not found`, httpStatus: 404 });
+  return {
+    createLink: (input, ctx) =>
+      mockCall("razorpayCreateLink", ctx, `${input.clientName}, Rs ${input.amountPaise / 100}`, () => {
+        const id = nextId("plink_mock_");
+        const link = { id, referenceId: input.referenceId, status: "created", amountPaise: input.amountPaise, paidPaise: 0, currency: input.currency, url: `https://rzp.io/i/${id}`, paymentIds: [] };
+        mockWorld().links.set(id, link);
+        return success({ ...link });
+      }, { body: linkCreateBody(input) }),
+    findLink: (referenceId, ctx) => mockCall("razorpayFindLink", ctx, referenceId, () => success([...mockWorld().links.values()].find((l) => l.referenceId === referenceId) ?? null)),
+    getLink: (id, ctx) =>
+      mockCall("razorpayGetLink", ctx, id, () => {
+        const link = mockWorld().links.get(id);
+        return link ? success({ ...link }) : missing(id);
+      }),
+    cancelLink: (id, ctx) =>
+      mockCall("razorpayCancelLink", ctx, id, () => {
+        const link = mockWorld().links.get(id);
+        if (!link) return missing(id);
+        link.status = "cancelled";
+        return success({ id });
+      }),
+    refund: (paymentId, input, ctx) =>
+      mockCall("razorpayRefund", ctx, `${paymentId}, Rs ${input.amountPaise / 100}`, () => success({ id: nextId("rfnd_mock_"), status: "processed", amount: input.amountPaise / 100, currency: "INR" }), { params: { payment_id: paymentId }, body: linkRefundBody(input) }),
+  };
+}
 
 export function createPaypalMock(): PaypalAdapter {
   return {
@@ -206,41 +235,5 @@ export function createNotionMock(): NotionAdapter {
       mockCall("notionUpdatePage", ctx, "archive", () =>
         mockWorld().ledger.delete(pageId) ? success({ pageId }) : failure<{ pageId: string }>({ kind: "not_found", message: `Notion: page ${pageId} not found`, httpStatus: 404 }),
       ),
-  };
-}
-
-export function createJiraMock(): JiraAdapter {
-  return {
-    createDeliveryTask: (input, ctx) =>
-      mockCall("jiraCreateIssue", ctx, `${input.clientName}: ${input.description}`, () => {
-        const w = mockWorld();
-        const key = `${getEnv().JIRA_PROJECT_KEY}-${w.jira.length + 17}`;
-        const issue = { id: nextId("100"), key, url: null, summary: deliverySummary(input), status: "To Do", labels: ["bahi", invoiceLabel(input.invoiceId)] };
-        w.jira.push(issue);
-        return success({ id: issue.id, key: issue.key, url: issue.url, summary: issue.summary, status: issue.status });
-      }),
-    findTaskByInvoiceId: (invoiceId, ctx) =>
-      mockCall("jiraSearch", ctx, invoiceId, () => {
-        const hit = mockWorld().jira.find((i) => i.labels.includes(invoiceLabel(invoiceId)));
-        return success(hit ? { id: hit.id, key: hit.key, url: hit.url, summary: hit.summary, status: hit.status } : null);
-      }),
-    getProject: (ctx) => mockCall("jiraGetProject", ctx, getEnv().JIRA_PROJECT_KEY, () => success({ key: getEnv().JIRA_PROJECT_KEY, name: "Bahi deliveries (mock)", id: "10000" })),
-    listBahiTasks: (ctx) =>
-      mockCall("jiraSearch", ctx, "label bahi", () =>
-        success(
-          mockWorld()
-            .jira.filter((i) => i.labels.includes("bahi"))
-            .reverse()
-            .map((i) => ({ id: i.id, key: i.key, url: i.url, summary: i.summary, status: i.status })),
-        ),
-      ),
-    deleteTask: (key, ctx) =>
-      mockCall("jiraDeleteIssue", ctx, key, () => {
-        const w = mockWorld();
-        const i = w.jira.findIndex((t) => t.key === key);
-        if (i < 0) return failure<{ key: string }>({ kind: "not_found", message: `Jira: ${key} not found`, httpStatus: 404 });
-        w.jira.splice(i, 1);
-        return success({ key });
-      }),
   };
 }

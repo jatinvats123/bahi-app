@@ -42,3 +42,8 @@ export function suspiciousSignals(subject: string, body: string): string[] {
 export function ownerAskedForRefund(command: string): boolean {
   return /\b(refund|refunds|wapas|waapas|lauta|lautao|lauta do|return (the )?(money|payment)|paise wapas)/i.test(command);
 }
+
+/** True when the owner's own command says money was received. An email saying "paid" is not enough. */
+export function ownerSaysPaid(command: string): boolean {
+  return /\b(paid|received|cash|jama|chuka(ya)?|(mil|aa) (gaya|gaye|gayi|chuka)|de diy?[ae]|mark .*paid)\b/i.test(command);
+}

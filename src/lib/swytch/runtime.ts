@@ -4,14 +4,14 @@ import { getEnv } from "../env";
 import type { RunEventDraft } from "../events";
 import { isApprovalGate } from "../guardrails/policies";
 import { INTEGRATION_LABEL } from "../verbs";
-import { ownerMessage, unwrapKernelOutput, type ExecError } from "./errors";
+import { ownerMessage, statusFromError, unwrapKernelOutput, type ExecError, type ExecStatus } from "./errors";
 import { loadSwytchProject, paypalEndpointProblem, policiesTargeting, type SwytchProject } from "./project";
 import { toolById } from "./tools";
 import { resolveSwytchcodeBinary, runCli, runCliText, runSdk, type TransportName, type TransportRequest, type TransportResponse } from "./transport";
 
 /**
- * The one door to the outside world. Every PayPal, Gmail, Slack, Notion and Jira
- * action goes through execTool(), which goes through Swytchcode.
+ * The one door to the outside world. Every Razorpay, PayPal, Gmail, Slack and
+ * Notion action goes through execTool(), which goes through Swytchcode.
  *
  * execTool never throws for tool failures: it returns a normalized ExecResult so the
  * agent (phase 3) can reason about "blocked by policy" vs "auth expired" vs "provider
@@ -55,8 +55,9 @@ export interface ExecOptions {
 }
 
 export type ExecResult<T = unknown> =
-  | { ok: true; data: T; ms: number; callId: string; transport: TransportName }
-  | { ok: false; error: ExecError; ms: number; callId: string; transport: TransportName };
+  | { ok: true; status: "done"; data: T; ms: number; callId: string; transport: TransportName }
+  /** status "waiting" means held for a person: do not retry it and do not report it as an error. */
+  | { ok: false; status: Exclude<ExecStatus, "done">; error: ExecError; ms: number; callId: string; transport: TransportName };
 
 /** DEMO_PUBLIC=1 never reaches the outside: no Swytchcode CLI is started, no provider is called. */
 const PUBLIC_DEMO_BLOCK: ExecError = { kind: "policy_blocked", policyId: "bahi-public-demo", message: "Public demo: Bahi makes no live calls." };
@@ -109,16 +110,16 @@ class SwytchcodeRuntime {
       const error: ExecError = gated.policyId ? { ...gated, message: gated.message.replace(/^blocked by policy "[^"]+":\s*/, "") } : gated;
       if (emit && integration) {
         if (error.kind === "policy_blocked") {
-          emit({ type: "policy", callId, decision: "blocked", policyId: error.policyId ?? "unknown", message: error.message });
+          emit({ type: "policy", callId, decision: "blocked", policyId: error.policyId ?? "unknown", message: error.message, exitCode: error.exitCode ?? null });
         }
         if (error.kind === "approval_required") {
           // The caller (the approval desk) emits the approval events and, once decided, the result.
-          emit({ type: "policy", callId, decision: "approval_required", policyId: error.policyId ?? "unknown", message: error.message });
+          emit({ type: "policy", callId, decision: "approval_required", policyId: error.policyId ?? "unknown", message: error.message, exitCode: error.exitCode ?? null });
         } else {
           emit({ type: "tool_result", callId, ok: false, summary: ownerMessage(error, INTEGRATION_LABEL[integration]), ms, retries: 0 });
         }
       }
-      return { ok: false, error, ms, callId, transport };
+      return { ok: false, status: statusFromError(error) as Exclude<ExecStatus, "done">, error, ms, callId, transport };
     };
 
     // Public demo: mock adapters never come here; this is the backstop.
@@ -166,7 +167,7 @@ class SwytchcodeRuntime {
       }
       emit({ type: "tool_result", callId, ok: true, summary: def?.done ?? "Ho gaya", ms, retries: 0 });
     }
-    return { ok: true, data: unwrapped.data as T, ms, callId, transport };
+    return { ok: true, status: "done", data: unwrapped.data as T, ms, callId, transport };
   }
 }
 
@@ -216,7 +217,7 @@ export function getSwytchRuntime(): SwytchcodeRuntime {
 export async function explainTool(tool: string, input: ExecInput = {}): Promise<ExplainResult> {
   if (getEnv().DEMO_PUBLIC) return { ok: false, error: PUBLIC_DEMO_BLOCK.message };
   const rt = getSwytchRuntime();
-  const r = await runCliText({ bin: rt.binary, args: ["exec", tool, "--explain"], cwd: rt.dir, stdin: JSON.stringify(input), timeoutMs: 20_000 });
+  const r = await runCliText({ bin: rt.binary, args: ["exec", tool, "--stdin", "--explain"], cwd: rt.dir, stdin: JSON.stringify(input), timeoutMs: 20_000 });
   // swytchcode 2.23.5 prints the explanation on stderr, next to its log lines.
   const parsed = parseExplainOutput(`${r.stdout}\n${r.stderr}`);
   if (r.code === 0 && parsed.endpoint) return { ok: true, ...parsed };

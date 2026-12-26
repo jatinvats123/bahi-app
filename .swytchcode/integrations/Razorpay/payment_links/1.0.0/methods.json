@@ -1,0 +1,9 @@
+{
+  "methods": [
+    { "canonical_id": "razorpay.payment_link.create", "method_name": "Create a standard payment link" },
+    { "canonical_id": "razorpay.payment_link.list", "method_name": "Find payment links by reference_id" },
+    { "canonical_id": "razorpay.payment_link.get", "method_name": "Fetch one payment link" },
+    { "canonical_id": "razorpay.payment_link.cancel", "method_name": "Cancel a payment link" },
+    { "canonical_id": "razorpay.payment.refund", "method_name": "Refund a captured payment" }
+  ]
+}

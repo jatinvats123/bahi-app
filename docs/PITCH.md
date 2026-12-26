@@ -1,5 +1,7 @@
 # Bahi: 2.5-minute demo pitch
 
+> Written for the September 2026 demo. The PayPal-first and Jira steps no longer match the app; see PROGRESS.md, "Upgrade phase 1".
+
 Before going on stage: every box in [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md) ticked, `npm run demo:reset` done, Command page open, phone on Slack `#approvals`.
 
 Times are cumulative. Spoken lines are in quotes; stage directions in brackets.

@@ -1,6 +1,7 @@
 import "server-only";
-import { liveCall } from "../live-call";
-import { andThen, success, type Outcome } from "../result";
+import { piiProblem } from "../../guardrails/pii";
+import { blockedText, liveCall } from "../live-call";
+import { andThen, failure, success, type Outcome } from "../result";
 import type { CallCtx, GmailAdapter } from "../types";
 import {
   buildRfc822,
@@ -60,6 +61,9 @@ export function createGmailLive(): GmailAdapter {
     },
 
     async sendEmail(input, ctx) {
+      // The body leaves as base64, which no policy can read, so the plain text is checked here.
+      const unsafe = piiProblem([input.subject, input.text]);
+      if (unsafe) return failure(blockedText("gmailSend", unsafe, ctx));
       const body = gmailSendBody(input);
       const r = await liveCall("gmailSend", { params: { userId: "me" }, body }, GmailSentRawSchema, { ctx, summary: `${input.to}: ${input.subject}` });
       return r.ok ? success({ id: r.value.id, threadId: r.value.threadId }, r.ms) : r;

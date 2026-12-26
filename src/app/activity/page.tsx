@@ -1,4 +1,4 @@
-import { EnvelopeSimpleIcon, KanbanIcon, NotebookIcon, PaypalLogoIcon, SlackLogoIcon } from "@phosphor-icons/react/ssr";
+import { CurrencyInrIcon, EnvelopeSimpleIcon, KanbanIcon, NotebookIcon, PaypalLogoIcon, SlackLogoIcon } from "@phosphor-icons/react/ssr";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -18,7 +18,7 @@ import { INTEGRATION_LABEL } from "@/lib/verbs";
 
 export const metadata: Metadata = { title: "Activity" };
 
-const ICON = { paypal: PaypalLogoIcon, gmail: EnvelopeSimpleIcon, slack: SlackLogoIcon, notion: NotebookIcon, jira: KanbanIcon } as const;
+const ICON = { razorpay: CurrencyInrIcon, paypal: PaypalLogoIcon, gmail: EnvelopeSimpleIcon, slack: SlackLogoIcon, notion: NotebookIcon, jira: KanbanIcon } as const;
 
 const STATUS_TEXT: Record<RunRecord["status"], string> = {
   running: "Chal raha tha",
@@ -44,7 +44,7 @@ function eventSummary(e: RunEvent): string {
     case "tool_result":
       return `${e.callId} ${e.ok ? "ok" : "failed"} in ${e.ms} ms, retries ${e.retries}${e.tags?.length ? ` [${e.tags.join(", ")}]` : ""}: ${e.summary}`;
     case "policy":
-      return `${e.callId} ${e.decision} [${e.policyId}] ${e.message}`;
+      return `${e.callId} ${e.decision} [${e.policyId}]${e.exitCode ? ` exit ${e.exitCode}` : ""} ${e.message}`;
     case "approval":
       return `${e.callId} ${e.status} in ${e.channel}${e.by ? ` by ${e.by}` : ""}${e.approvalId ? ` (${e.approvalId}, via ${e.via ?? "?"})` : ""}`;
     case "heartbeat":
@@ -150,7 +150,7 @@ function RunRow({ run }: { run: RunRecord }) {
   );
 }
 
-const INTEGRATION_FILTERS = ["paypal", "gmail", "slack", "notion", "jira"] as const;
+const INTEGRATION_FILTERS = ["razorpay", "paypal", "gmail", "slack", "notion"] as const;
 const DECISION_FILTERS = ["allowed", "approval", "blocked", "failed"] as const;
 
 function pick<T extends string>(value: string | string[] | undefined, allowed: readonly T[]): T | "all" {

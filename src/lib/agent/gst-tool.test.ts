@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { z } from "zod";
 import clientsJson from "@fixtures/clients.json";
+import { openEmbedded, type Db } from "../db/client";
+import { reseedFixtures } from "../db/seed";
 import type { RunEventDraft } from "../events";
 import type { GstLookup, GstPassage } from "../gst/niyam";
 import { createIntegrations } from "../integrations";
@@ -31,10 +33,18 @@ function fakeNiyam(result: GstPassage[] | Error): GstLookup & { questions: strin
   };
 }
 
+let db: Db;
+
+beforeEach(async () => {
+  db ??= await openEmbedded();
+  await reseedFixtures(db, NOW);
+}, 30_000);
+
 function setup(gst: GstLookup | null) {
   const events: RunEventDraft[] = [];
   const ctx: AgentToolContext = {
     integrations: createIntegrations("mock"),
+    db,
     emit: (e) => events.push(e),
     command: "Foreign client ko advertising ka invoice bhejna hai, GST lagega?",
     clients,

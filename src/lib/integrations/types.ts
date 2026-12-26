@@ -17,6 +17,44 @@ export interface CallCtx {
 
 const DateKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
+// ---------------------------------------------------------------- Razorpay
+
+export interface CreateLinkInput {
+  /** Unique per invoice; how a lost reply is looked up. */
+  referenceId: string;
+  amountPaise: number;
+  currency: string;
+  description: string;
+  clientId: string;
+  clientName: string;
+  clientEmail: string;
+  acceptPartial?: boolean;
+  /** Written into the link's notes once the owner approved (see guardrails/policies.ts). */
+  approvalStamp?: string;
+  /** Where Razorpay sends the payer's browser afterwards. Never proof of payment. */
+  returnUrl?: string;
+}
+
+export interface PaymentLink {
+  id: string;
+  referenceId: string | null;
+  /** created, partially_paid, paid, cancelled, expired */
+  status: string;
+  amountPaise: number;
+  paidPaise: number;
+  currency: string;
+  url: string;
+  paymentIds: string[];
+}
+
+export interface RazorpayAdapter {
+  createLink(input: CreateLinkInput, ctx?: CallCtx): Promise<Outcome<PaymentLink>>;
+  findLink(referenceId: string, ctx?: CallCtx): Promise<Outcome<PaymentLink | null>>;
+  getLink(id: string, ctx?: CallCtx): Promise<Outcome<PaymentLink>>;
+  cancelLink(id: string, ctx?: CallCtx): Promise<Outcome<{ id: string }>>;
+  refund(paymentId: string, input: { amountPaise: number; reason: string; receipt?: string }, ctx?: CallCtx): Promise<Outcome<Refund>>;
+}
+
 // ---------------------------------------------------------------- PayPal
 
 export const PaypalInvoiceSchema = z.object({
@@ -151,7 +189,7 @@ export interface SlackAdapter {
 
 // ---------------------------------------------------------------- Notion
 
-export const NOTION_STATUS = ["Draft", "Awaiting approval", "Sent", "Paid", "Overdue", "Cancelled", "Refunded"] as const;
+export const NOTION_STATUS = ["Draft", "Awaiting approval", "Sent", "Part paid", "Paid", "Overdue", "Disputed", "Cancelled", "Refunded"] as const;
 export const NotionStatusSchema = z.enum(NOTION_STATUS);
 export type NotionStatus = z.infer<typeof NotionStatusSchema>;
 
@@ -159,20 +197,11 @@ export const NOTION_STATUS_FROM_APP: Record<z.infer<typeof InvoiceStatusSchema>,
   draft: "Draft",
   awaiting_approval: "Awaiting approval",
   sent: "Sent",
+  part_paid: "Part paid",
   paid: "Paid",
   overdue: "Overdue",
+  disputed: "Disputed",
   cancelled: "Cancelled",
-  refunded: "Refunded",
-};
-
-export const APP_STATUS_FROM_NOTION: Record<NotionStatus, z.infer<typeof InvoiceStatusSchema>> = {
-  Draft: "draft",
-  "Awaiting approval": "awaiting_approval",
-  Sent: "sent",
-  Paid: "paid",
-  Overdue: "overdue",
-  Cancelled: "cancelled",
-  Refunded: "refunded",
 };
 
 export const LedgerRowSchema = z.object({
@@ -189,7 +218,6 @@ export const LedgerRowSchema = z.object({
   lastReminder: DateKey.nullable(),
   /** IST date the payment was recorded (Notion "Paid on"). Null until paid; older ledgers may lack the column. */
   paidOn: DateKey.nullable().default(null),
-  jiraKey: z.string().nullable(),
   intentKey: z.string().nullable(),
   url: z.string().nullable(),
   /** Notion last_edited_time (live only). */
@@ -222,35 +250,13 @@ export interface NotionAdapter {
   archiveRow(pageId: string, ctx?: CallCtx): Promise<Outcome<{ pageId: string }>>;
 }
 
-// ---------------------------------------------------------------- Jira
-
-export const JiraIssueSchema = z.object({ key: z.string(), id: z.string(), url: z.string().nullable(), summary: z.string().nullable(), status: z.string().nullable() });
-export type JiraIssue = z.infer<typeof JiraIssueSchema>;
-
-export interface DeliveryTaskInput {
-  invoiceId: string;
-  clientName: string;
-  description: string;
-  amountInr: number;
-}
-
-export interface JiraAdapter {
-  createDeliveryTask(input: DeliveryTaskInput, ctx?: CallCtx): Promise<Outcome<JiraIssue>>;
-  findTaskByInvoiceId(invoiceId: string, ctx?: CallCtx): Promise<Outcome<JiraIssue | null>>;
-  getProject(ctx?: CallCtx): Promise<Outcome<{ key: string; name: string; id: string }>>;
-  /** Tasks Bahi created (label "bahi") in the project, newest first, up to 100 (demo reset). */
-  listBahiTasks(ctx?: CallCtx): Promise<Outcome<JiraIssue[]>>;
-  /** Delete one of Bahi's tasks (demo reset only). */
-  deleteTask(key: string, ctx?: CallCtx): Promise<Outcome<{ key: string }>>;
-}
-
 // ---------------------------------------------------------------- all
 
 export interface Integrations {
   mode: "live" | "mock";
+  razorpay: RazorpayAdapter;
   paypal: PaypalAdapter;
   gmail: GmailAdapter;
   slack: SlackAdapter;
   notion: NotionAdapter;
-  jira: JiraAdapter;
 }

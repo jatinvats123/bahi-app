@@ -26,8 +26,8 @@ const publicPath = path.join(process.cwd(), "docs", "policies.public.json");
 
 let bin = "swytchcode";
 
-function swy(args: string[]): { code: number | null; out: string } {
-  const r = spawnSync(bin, args, { cwd: root, input: "", encoding: "utf8", windowsHide: true, timeout: 60_000 });
+function swy(args: string[], input = ""): { code: number | null; out: string } {
+  const r = spawnSync(bin, args, { cwd: root, input, env: { ...process.env, SWYTCHCODE_NO_TELEMETRY: "1" }, encoding: "utf8", windowsHide: true, timeout: 60_000 });
   if (r.error) return { code: null, out: `Could not run ${bin}: ${r.error.message}` };
   return { code: r.status, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
 }
@@ -64,7 +64,10 @@ async function main() {
 
   const v = swy(["policy", "validate"]);
   console.log(v.out.trim());
-  if (v.code !== 0) process.exit(1);
+  if (v.code !== 0) {
+    if (/operator "[a-z_]+" is not valid|unknown field|version/i.test(v.out)) console.error("These policies need swytchcode 2.28 or newer (check: swy --version). On Windows with Smart App Control use the Docker image: docker compose run --rm bahi npm run policies:sync");
+    process.exit(1);
+  }
 
   if (!flag("probe")) return;
 
@@ -81,6 +84,8 @@ async function main() {
   const t = cfg.approvalThresholdInr;
   const r = cfg.refundBlockThresholdInr;
 
+  const link = (amount: number, stamp?: string) => ({ amount, currency: "INR", reference_id: "bahi-probe", description: "probe", notes: { customer_id: "cl_probe", ...(stamp ? { bahi_approval: stamp } : {}) } });
+
   type Case = { name: string; tool: string; input: { body?: unknown; params?: Record<string, string> }; expect: string };
   const approvalId = "apr_probe0001";
   const cases: Case[] = [
@@ -89,7 +94,7 @@ async function main() {
     { name: `invoice ${t} INR as USD`, tool: POLICY_TARGETS.invoiceCreate, input: { body: invoice(t, "USD") }, expect: "allowed" },
     { name: `invoice ${t + 100} INR as USD`, tool: POLICY_TARGETS.invoiceCreate, input: { body: invoice(t + 100, "USD") }, expect: "invoice-approval-over-threshold" },
     { name: "invoice 15,000 INR as USD", tool: POLICY_TARGETS.invoiceCreate, input: { body: invoice(15_000, "USD") }, expect: "allowed" },
-    { name: "invoice 80,000 INR as USD, approval stamp", tool: POLICY_TARGETS.invoiceCreate, input: { body: invoice(80_000, "USD", approvalStamp(approvalId, "owner")) }, expect: cfg.approvalMode === "gate" ? "allowed" : "invoice-approval-over-threshold" },
+    { name: "invoice 80,000 INR as USD, approval stamp", tool: POLICY_TARGETS.invoiceCreate, input: { body: invoice(80_000, "USD", approvalStamp(approvalId, "owner")) }, expect: cfg.approvalMode === "desk" ? "allowed" : "invoice-approval-over-threshold" },
     { name: "invoice 80,000 INR as USD, fake stamp", tool: POLICY_TARGETS.invoiceCreate, input: { body: invoice(80_000, "USD", "Bahi approval apr_x") }, expect: "invoice-approval-over-threshold" },
     { name: "refund, no amount (full)", tool: POLICY_TARGETS.refund, input: { params: { capture_id: "PROBE" }, body: { note_to_payer: "probe" } }, expect: "block-large-refunds" },
     { name: `refund ${r} INR as USD`, tool: POLICY_TARGETS.refund, input: { params: { capture_id: "PROBE" }, body: { amount: money(r, "USD") } }, expect: "allowed" },
@@ -98,19 +103,19 @@ async function main() {
     { name: "email a known client", tool: POLICY_TARGETS.gmailSend, input: { params: { userId: "me" }, body: mail(known) }, expect: "allowed" },
     { name: "email a known client (upper case)", tool: POLICY_TARGETS.gmailSend, input: { params: { userId: "me" }, body: mail(known.toUpperCase()) }, expect: "allowed" },
     { name: "email an outsider", tool: POLICY_TARGETS.gmailSend, input: { params: { userId: "me" }, body: mail("attacker@evil.example") }, expect: "email-known-clients-only" },
+    { name: "link at the limit", tool: POLICY_TARGETS.linkCreate, input: { body: link(t * 100) }, expect: "allowed" },
+    { name: "link above the limit", tool: POLICY_TARGETS.linkCreate, input: { body: link(t * 100 + 100) }, expect: "link-approval-over-threshold" },
+    { name: "link above the limit, stamped", tool: POLICY_TARGETS.linkCreate, input: { body: link(t * 100 + 100, approvalStamp(approvalId, "owner")) }, expect: cfg.approvalMode === "desk" ? "allowed" : "link-approval-over-threshold" },
+    { name: "refund of a payment from an email", tool: POLICY_TARGETS.linkRefund, input: { params: { payment_id: "pay_stranger" }, body: { amount: 50_000 } }, expect: "block-refund-unknown-payment" },
+    { name: "card number to Slack", tool: POLICY_TARGETS.slackPost, input: { body: { channel: "C1", text: "card 4111 1111 1111 1111" } }, expect: "block-card-numbers-outgoing" },
     { name: "email a look-alike address", tool: POLICY_TARGETS.gmailSend, input: { params: { userId: "me" }, body: mail(`${known}.evil.example`) }, expect: "email-known-clients-only" },
   ];
 
   const rows: string[][] = [["case", "expected", "kernel", "local", "ok"]];
   let bad = 0;
   for (const c of cases) {
-    const args = ["exec", c.tool, "--dry-run", "--json", "--body", JSON.stringify(c.input.body ?? {})];
-    for (const [k, val] of Object.entries(c.input.params ?? {})) args.push("--input", `${k}=${val}`);
-    // Windows shell quoting: pass the JSON through a temp file instead.
-    const tmp = path.join(root, ".swytchcode", `probe-${process.pid}.json`);
-    writeFileSync(tmp, JSON.stringify(c.input.body ?? {}));
-    args[5] = tmp;
-    const res = swy(args);
+    const args = ["exec", c.tool, "--dry-run", "--json", "--stdin"];
+    const res = swy(args, JSON.stringify(c.input));
     const m = /blocked by policy \\?"([^"\\]+)\\?"/.exec(res.out) ?? /Approval requested for \S+ \(policy "([^"]+)"\)/.exec(res.out);
     const kernel = m?.[1] ?? (res.code === 0 ? "allowed" : `error (exit ${String(res.code)})`);
     const local = evaluatePolicies(file.policies, c.tool, c.input);
@@ -121,11 +126,6 @@ async function main() {
       if (!m && res.code !== 0) console.error(`\n[${c.name}] kernel output:\n${res.out.split("\n").filter((l) => !l.includes("request tool=")).join("\n").slice(0, 600)}`);
     }
     rows.push([c.name, c.expect, kernel, localName, ok ? "yes" : "NO"]);
-    try {
-      (await import("node:fs")).unlinkSync(tmp);
-    } catch {
-      // ignore
-    }
   }
   console.log(`\n${table(rows)}\n`);
   if (bad) {

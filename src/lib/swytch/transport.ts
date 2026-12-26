@@ -10,7 +10,7 @@ import { classifyCliFailure, normalizeSdkError, type ExecError } from "./errors"
  * (validation, policies, credentials, retries, idempotency, audit):
  *
  * - "cli" (default): async spawn of the native swytchcode binary with the input as
- *   JSON on stdin (`swytchcode exec <id> --json`). Non-blocking, gives us the exit
+ *   JSON on stdin (`swytchcode exec <id> --json --stdin`). Non-blocking, gives us the exit
  *   code, stdout and stderr, which is how approval holds are detected (they print
  *   plain text and exit 7; no JSON). The binary is spawned directly, never through
  *   cmd.exe, so there is no shell and no quoting to get wrong on Windows.
@@ -76,7 +76,8 @@ export function resolveSwytchcodeBinary(env: NodeJS.ProcessEnv = process.env, cw
 }
 
 function cliArgs(tool: string, dryRun: boolean): string[] {
-  const args = ["exec", tool, "--json"];
+  // 2.28 reads stdin for a named tool only when asked to.
+  const args = ["exec", tool, "--json", "--stdin"];
   if (dryRun) args.push("--dry-run");
   return args;
 }

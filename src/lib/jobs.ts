@@ -1,0 +1,156 @@
+import "server-only";
+import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { ensureLink } from "./billing/links";
+import { getDb, type Db } from "./db/client";
+import { approvals, invoices, jobs } from "./db/schema";
+import { getEnv } from "./env";
+import { formatINR } from "./format";
+import { swytchcodeHitlStatus } from "./guardrails/live";
+import { getApprovalStore } from "./guardrails/approvals";
+import { getIntegrations } from "./integrations";
+import type { CreateLinkInput, Integrations } from "./integrations/types";
+import { copyToNotion } from "./notion-copy";
+import { getInvoice, getInvoiceRow, updateInvoice } from "./store/invoices";
+
+/**
+ * Work that must happen even if a run or the browser is gone. Rows in `jobs`, picked up one at a
+ * time (SKIP LOCKED, so several servers can share the table), retried with backoff.
+ */
+
+const MAX_ATTEMPTS = 8;
+/** Longer than the 10-minute repeat policy, so a retry after a lost reply is not blocked by it. */
+const LINK_RETRY_MS = 11 * 60_000;
+const NATIVE_CHECK_MS = 2 * 60_000;
+const NATIVE_GRACE_MS = 45 * 60_000;
+
+type LinkJob = { invoiceId: string; input: CreateLinkInput };
+type NativeJob = { invoiceId: string; approvalId: string; requestId: string | null };
+
+type Next = { done: true } | { done: false; at: Date };
+const DONE: Next = { done: true };
+
+async function runJob(db: Db, io: Integrations, kind: string, payload: unknown): Promise<Next> {
+  switch (kind) {
+    case "payment.confirm": {
+      // Fetching the link through Swytchcode teaches the refund policy (returned_by) this payment id.
+      const p = payload as { invoiceId: string; linkId: string; paymentId: string; amountPaise: number };
+      const link = await io.razorpay.getLink(p.linkId);
+      if (!link.ok) throw new Error(link.error.message);
+      const row = await getInvoiceRow(db, p.invoiceId);
+      const inv = await getInvoice(db, p.invoiceId);
+      if (!row || !inv || row.workspace === "guest") return DONE;
+      const copy = await copyToNotion(io, inv);
+      const slack = await io.slack.postOps(`Payment aaya: ${inv.clientName} ${formatINR(p.amountPaise / 100)} (${inv.id}). ${inv.status === "paid" ? "Poora paid." : `Baaki ${formatINR(inv.amountInr - inv.paidInr)}.`}`);
+      if (copy || !slack.ok) console.warn("[jobs] payment recorded, but not everyone was told:", copy, slack.ok ? "" : slack.error.message);
+      return DONE;
+    }
+    case "link.ensure": {
+      const { invoiceId, input } = payload as LinkJob;
+      const row = await getInvoiceRow(db, invoiceId);
+      if (!row || row.providerId || row.status !== "draft") return DONE;
+      const r = await ensureLink(io.razorpay, input, {}, { mayExist: true });
+      if (r.state === "unknown") return { done: false, at: new Date(Date.now() + LINK_RETRY_MS) };
+      if (r.state !== "ready") throw new Error(r.error.message);
+      // Left as a draft on purpose: the client has not been sent the link yet.
+      await updateInvoice(db, invoiceId, { providerId: r.link.id, payUrl: r.link.url });
+      return DONE;
+    }
+    case "native.check": {
+      // Swytchcode runs an approved call by itself. Look for its result; never create it here.
+      const { invoiceId, approvalId, requestId } = payload as NativeJob;
+      const row = await getInvoiceRow(db, invoiceId);
+      if (!row || row.status !== "awaiting_approval") return DONE;
+      const store = getApprovalStore();
+      const found = await findByReference(io, row.provider, row.referenceId);
+      if (found) {
+        if (row.provider === "paypal") {
+          const sent = await io.paypal.sendInvoice(found.id);
+          if (!sent.ok) throw new Error(sent.error.message);
+        }
+        await updateInvoice(db, invoiceId, { providerId: found.id, payUrl: found.url, status: "sent" });
+        await store.decide(approvalId, "approved", "Swytchcode");
+        return DONE;
+      }
+      const status = requestId ? await swytchcodeHitlStatus(requestId) : null;
+      // Swytchcode can take 30 minutes to run a call approved near the deadline, so give up only well after it.
+      const record = await store.get(approvalId);
+      const overdue = !record || Date.parse(record.expiresAt) + NATIVE_GRACE_MS < Date.now();
+      if (overdue || status === "rejected" || status === "expired" || status === "failed") {
+        if (status === "rejected") await store.decide(approvalId, "denied", "Swytchcode");
+        else await store.expire(approvalId);
+        await updateInvoice(db, invoiceId, { status: "cancelled" });
+        return DONE;
+      }
+      return { done: false, at: new Date(Date.now() + NATIVE_CHECK_MS) };
+    }
+    default:
+      throw new Error(`unknown job kind ${kind}`);
+  }
+}
+
+export async function findByReference(io: Integrations, provider: "razorpay" | "paypal", referenceId: string): Promise<{ id: string; url: string | null } | null> {
+  if (provider === "razorpay") {
+    const r = await io.razorpay.findLink(referenceId);
+    if (!r.ok) throw new Error(r.error.message);
+    return r.value ? { id: r.value.id, url: r.value.url } : null;
+  }
+  const r = await io.paypal.listInvoices({ pageSize: 100 });
+  if (!r.ok) throw new Error(r.error.message);
+  const hit = r.value.invoices.find((i) => i.reference === referenceId);
+  return hit ? { id: hit.id, url: hit.payUrl } : null;
+}
+
+/** An approval that ran out while its run was gone (restart, crash) must not leave the invoice waiting. */
+async function sweepExpired(db: Db): Promise<void> {
+  await getApprovalStore().list();
+  const gone = await db.select({ record: approvals.record }).from(approvals).where(and(eq(approvals.status, "expired"), lt(approvals.expiresAt, sql`now() - interval '1 minute'`), sql`${approvals.expiresAt} > now() - interval '1 day'`));
+  const ids = gone.flatMap((g) => (g.record as { via?: string; invoiceId?: string }).via === "bahi" ? ((g.record as { invoiceId?: string }).invoiceId ?? []) : []);
+  if (ids.length) await db.update(invoices).set({ status: "cancelled" }).where(and(inArray(invoices.id, ids), eq(invoices.status, "awaiting_approval")));
+}
+
+/** Run every due job. Returns how many ran. */
+export async function runDueJobs(db: Db, io: Integrations): Promise<number> {
+  await sweepExpired(db);
+  let ran = 0;
+  for (; ran < 50; ran++) {
+    // Taking a job pushes run_at forward, so a crash mid-job means a retry, not a lost job.
+    const [job] = await db
+      .update(jobs)
+      .set({ attempts: sql`${jobs.attempts} + 1`, runAt: sql`now() + interval '5 minutes'` })
+      .where(eq(jobs.id, sql`(select id from jobs where status = 'queued' and run_at <= now() order by run_at limit 1 for update skip locked)`))
+      .returning();
+    if (!job) break;
+    try {
+      const next = await runJob(db, io, job.kind, job.payload);
+      await db.update(jobs).set(next.done ? { status: "done", lastError: null } : { runAt: next.at, attempts: 0 }).where(eq(jobs.id, job.id));
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      console.error(`[jobs] ${job.kind} ${job.key} failed (try ${job.attempts})`, message);
+      const failed = job.attempts >= MAX_ATTEMPTS;
+      await db.update(jobs).set({ status: failed ? "failed" : "queued", lastError: message.slice(0, 500), runAt: new Date(Date.now() + 15_000 * 2 ** job.attempts) }).where(eq(jobs.id, job.id));
+    }
+  }
+  return ran;
+}
+
+let running: Promise<unknown> | null = null;
+
+/** Start the worker now without making the caller wait. Only one runs at a time per process. */
+export function runJobsSoon(): void {
+  if (getEnv().DEMO_PUBLIC) return;
+  running ??= getDb()
+    .then((db) => runDueJobs(db, getIntegrations()))
+    .catch((e: unknown) => console.error("[jobs] worker failed", e))
+    .finally(() => (running = null));
+}
+
+const TIMER = Symbol.for("bahi.jobs.timer");
+
+/** Called once from src/instrumentation.ts. */
+export function startJobWorker(everyMs = 15_000): void {
+  const g = globalThis as typeof globalThis & { [TIMER]?: NodeJS.Timeout };
+  if (g[TIMER] || getEnv().DEMO_PUBLIC || getEnv().SWYTCH_MODE === "mock") return;
+  g[TIMER] = setInterval(runJobsSoon, everyMs);
+  g[TIMER].unref();
+}
+

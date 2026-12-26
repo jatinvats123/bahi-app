@@ -4,6 +4,7 @@ import {
   ArrowClockwiseIcon,
   CheckIcon,
   CopyIcon,
+  CurrencyInrIcon,
   EnvelopeSimpleIcon,
   KanbanIcon,
   NotebookIcon,
@@ -24,14 +25,15 @@ import type { HealthReport, HealthStatus, IntegrationHealth as Check } from "@/l
 /** Live integration cards for Settings. Reads GET /api/health; "Dobara jaanchen" forces a fresh check. */
 
 const META: Record<Integration, { icon: Icon; name: string; does: string }> = {
-  paypal: { icon: PaypalLogoIcon, name: "PayPal (sandbox)", does: "Invoice banana, bhejna, status dekhna. Refund policy ke peeche." },
+  razorpay: { icon: CurrencyInrIcon, name: "Razorpay (test)", does: "INR clients ke payment link: UPI, card, netbanking. Refund policy ke peeche." },
+  paypal: { icon: PaypalLogoIcon, name: "PayPal (sandbox)", does: "Sirf foreign currency wale clients ke invoice." },
   gmail: { icon: EnvelopeSimpleIcon, name: "Gmail", does: "Inbox padhna, clients ko reminder bhejna." },
   slack: { icon: SlackLogoIcon, name: "Slack", does: "Team updates, alerts, aur bade invoice ke liye approval." },
-  notion: { icon: NotebookIcon, name: "Notion", does: "Bahi Ledger: har invoice ki ek row. Source of truth." },
-  jira: { icon: KanbanIcon, name: "Jira", does: "Payment aane par delivery task." },
+  notion: { icon: NotebookIcon, name: "Notion", does: "Ledger ki copy, chaho to. Asli khata database mein hai." },
+  jira: { icon: KanbanIcon, name: "Jira", does: "Sirf purani recordings mein." },
 };
 
-const ORDER: Integration[] = ["paypal", "gmail", "slack", "notion", "jira"];
+const ORDER: Integration[] = ["razorpay", "paypal", "gmail", "slack", "notion"];
 
 const STATUS: Record<HealthStatus, { label: string; dot: string; text: string }> = {
   ok: { label: "Theek", dot: "bg-paid", text: "text-paid-ink" },

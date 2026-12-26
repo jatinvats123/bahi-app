@@ -1,6 +1,8 @@
 import type { LanguageModelV4GenerateResult } from "@ai-sdk/provider";
 import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { openEmbedded, type Db } from "../db/client";
+import { reseedFixtures } from "../db/seed";
 import { createIntegrations } from "../integrations";
 import { resetMockWorld } from "../integrations/mock/world";
 import { recordFromEvents } from "../run-record";
@@ -39,16 +41,19 @@ function scriptedS1(): MockLanguageModelV4 {
   });
 }
 
-beforeEach(() => {
+let db: Db;
+beforeEach(async () => {
   resetMockWorld(new Date("2026-09-25T06:00:00Z"));
-});
+  db ??= await openEmbedded();
+  await reseedFixtures(db);
+}, 30_000);
 
 describe("runAgent", () => {
   it("streams S1 in order: every Swytchcode call, then speak and final", async () => {
     const seen: number[] = [];
     const r = await runAgent(
       { text: "Sharma Traders ko website redesign ke liye 15,000 ka invoice bhejo", source: "text" },
-      { integrations: createIntegrations("mock"), model: scriptedS1(), onEvent: (e) => seen.push(e.seq) },
+      { integrations: createIntegrations("mock"), db, model: scriptedS1(), onEvent: (e) => seen.push(e.seq) },
     );
     expect(seen).toEqual(r.events.map((_, i) => i + 1));
     expect(r.toolSequence).toEqual(["find_client", "create_and_send_invoice", "notify_team", "final_answer"]);
@@ -57,12 +62,11 @@ describe("runAgent", () => {
     expect(types).toEqual([
       "run_started",
       "thinking",
-      "call:notion.query.create",
-      "tool_result",
-      "call:invoices.invoicing.invoices.create",
+      "call:razorpay.payment_link.create",
       "policy",
       "tool_result",
-      "call:invoices.invoicing.send.create",
+      "call:gmail.user.send.create1",
+      "policy",
       "tool_result",
       "call:notion.page.create",
       "tool_result",
@@ -88,7 +92,7 @@ describe("runAgent", () => {
         throw new DOMException("aborted", "AbortError");
       },
     });
-    const r = await runAgent({ text: "Aaj ka hisaab batao", source: "text" }, { integrations: createIntegrations("mock"), model, signal: ctl.signal });
+    const r = await runAgent({ text: "Aaj ka hisaab batao", source: "text" }, { integrations: createIntegrations("mock"), db, model, signal: ctl.signal });
     const last = r.events.at(-1);
     expect(last).toMatchObject({ type: "error", recoverable: false });
     expect(foldRunEvents(r.events).status).toBe("failed");

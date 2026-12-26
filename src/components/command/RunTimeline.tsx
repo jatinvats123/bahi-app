@@ -5,6 +5,7 @@ import {
   ArrowElbowDownRightIcon,
   BrainIcon,
   ChatTextIcon,
+  CurrencyInrIcon,
   EnvelopeSimpleIcon,
   KanbanIcon,
   NotebookIcon,
@@ -30,6 +31,7 @@ import { formatDateIST, formatDuration, formatTimeIST } from "@/lib/format";
 import type { RunView, TimelineEntry, ToolEntry } from "@/lib/run-reducer";
 
 const INTEGRATION_ICON: Record<Integration, Icon> = {
+  razorpay: CurrencyInrIcon,
   paypal: PaypalLogoIcon,
   gmail: EnvelopeSimpleIcon,
   slack: SlackLogoIcon,
@@ -56,9 +58,9 @@ const FINAL_VERB: Partial<Record<RunStatus, string>> = {
   failed: "Kaam adhoora",
 };
 
-/** A PayPal invoice id inside a summary line, for the copy button. */
+/** An invoice, link or payment id inside a summary line, for the copy button. */
 function invoiceIdIn(text: string): string | null {
-  return /\bINV2(?:-[A-Z0-9]{4}){4}\b/.exec(text)?.[0] ?? null;
+  return /\b(?:INV2(?:-[A-Z0-9]{4}){4}|INV-[A-F0-9]{8}|plink_\w+|pay_\w+)\b/.exec(text)?.[0] ?? null;
 }
 
 function humanLabel(label: string): string {
@@ -149,6 +151,11 @@ function ToolChips({ e }: { e: ToolEntry }) {
   else if (e.policy.decision === "approval_required") chips.push(<Chip key="sw" tone="approval">Swytchcode: approval chahiye</Chip>);
   else chips.push(<Chip key="sw" tone="blocked">Swytchcode: blocked</Chip>);
 
+  if (e.policy && e.policy.decision === "blocked") {
+    chips.push(<Chip key="policy" tone="blocked" mono>{e.policy.policyId}</Chip>);
+    if (e.policy.exitCode !== null) chips.push(<Chip key="exit" tone="blocked" mono>exit code {e.policy.exitCode}</Chip>);
+  }
+
   // Approval details live on the ApprovalCard below the entry.
   for (const tag of e.result?.tags ?? []) {
     chips.push(
@@ -164,7 +171,7 @@ function ToolChips({ e }: { e: ToolEntry }) {
   return <div className="mt-2 flex flex-wrap gap-1.5">{chips}</div>;
 }
 
-function Entry({ entry, status, recorded }: { entry: TimelineEntry; status: RunView["status"]; recorded: boolean }) {
+function Entry({ entry, status, recorded, approvalPath }: { entry: TimelineEntry; status: RunView["status"]; recorded: boolean; approvalPath?: string }) {
   switch (entry.kind) {
     case "started":
       return (
@@ -173,11 +180,11 @@ function Entry({ entry, status, recorded }: { entry: TimelineEntry; status: RunV
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             <Chip>{entry.inputMode === "voice" ? "Awaaz se" : "Likh ke"}</Chip>
             {entry.replay ? (
-              <Chip tone="approval">Recorded run: {entry.replay.scenario}</Chip>
+              <Chip tone="approval">RECORDED: {entry.replay.scenario}</Chip>
             ) : entry.mode === "mock" ? (
               <Chip tone="pending">Mock run</Chip>
             ) : (
-              <Chip tone="paid">Live</Chip>
+              <Chip tone="paid">LIVE TEST</Chip>
             )}
           </div>
         </Row>
@@ -239,6 +246,7 @@ function Entry({ entry, status, recorded }: { entry: TimelineEntry; status: RunV
                 status: entry.approval.status,
               }}
               readOnly={recorded}
+              path={approvalPath}
             />
           ) : null}
           <ToolChips e={entry} />
@@ -286,6 +294,7 @@ export function RunTimeline({
   canReplay,
   onReplay,
   label = "Abhi ka kaam",
+  approvalPath,
 }: {
   view: RunView;
   playing: boolean;
@@ -293,6 +302,8 @@ export function RunTimeline({
   onReplay: () => void;
   /** Small heading above the command, e.g. "Purana run" on a replay. */
   label?: string;
+  /** Where approval decisions go; the visitor demo has its own endpoint. */
+  approvalPath?: string;
 }) {
   const last = view.entries.at(-1);
   const reduce = useReducedMotion();
@@ -371,7 +382,7 @@ export function RunTimeline({
         animate="show"
       >
         {view.entries.map((entry) => (
-          <Entry key={entry.key} entry={entry} status={view.status} recorded={view.replay !== null} />
+          <Entry key={entry.key} entry={entry} status={view.status} recorded={view.replay !== null} approvalPath={approvalPath} />
         ))}
       </motion.ol>
 

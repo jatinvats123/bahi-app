@@ -25,12 +25,18 @@ function t(id: string, integration: Integration, running: string, done: string, 
 }
 
 export const TOOLS = {
-  // PayPal (sandbox) - invoicing_v2 and payments_payment_v2 libraries
+  // Razorpay standard payment links (hand-written provider in .swytchcode/integrations/Razorpay)
+  razorpayCreateLink: t("razorpay.payment_link.create", "razorpay", "Payment link bana raha hoon", "Payment link banaya", { mutating: true, sendStamp: true }),
+  razorpayFindLink: t("razorpay.payment_link.list", "razorpay", "Link dhoondh raha hoon", "Link dhoondha"),
+  razorpayGetLink: t("razorpay.payment_link.get", "razorpay", "Payment check kar raha hoon", "Payment check kiya"),
+  razorpayCancelLink: t("razorpay.payment_link.cancel", "razorpay", "Link cancel kar raha hoon", "Link cancel kiya", { mutating: true }),
+  razorpayRefund: t("razorpay.payment.refund", "razorpay", "Refund ki koshish", "Refund kiya", { mutating: true }),
+
+  // PayPal (sandbox), only for clients who pay in a foreign currency - invoicing_v2 and payments_payment_v2 libraries
   paypalCreateInvoice: t("invoices.invoicing.invoices.create", "paypal", "Invoice bana raha hoon", "Invoice banaya", { mutating: true }),
   paypalSendInvoice: t("invoices.invoicing.send.create", "paypal", "Invoice bhej raha hoon", "Invoice bheja", { mutating: true, sendStamp: true }),
   paypalGetInvoice: t("invoices.invoicing.invoices.get", "paypal", "Invoice status dekh raha hoon", "Invoice status dekha"),
   paypalListInvoices: t("invoices.invoicing.invoices.list", "paypal", "PayPal invoices dekh raha hoon", "PayPal invoices dekhe"),
-  paypalSearchInvoices: t("invoices.invoicing.searchInvoices.create", "paypal", "PayPal mein dhoondh raha hoon", "PayPal mein dhoondha"),
   paypalRecordPayment: t("invoices.invoicing.payments.create", "paypal", "Payment darj kar raha hoon", "Payment darj kiya", { mutating: true }),
   paypalCancelInvoice: t("invoices.invoicing.invoices.cancel", "paypal", "Invoice cancel kar raha hoon", "Invoice cancel kiya", { mutating: true }),
   paypalDeleteDraft: t("invoices.invoicing.invoices.delete", "paypal", "Draft invoice hata raha hoon", "Draft invoice hataya", { mutating: true }),
@@ -42,15 +48,12 @@ export const TOOLS = {
   gmailSend: t("gmail.user.send.create1", "gmail", "Email bhej raha hoon", "Email bheja", { mutating: true, sendStamp: true }),
   gmailModify: t("gmail.user.modify.create", "gmail", "Email par nishaan laga raha hoon", "Email par nishaan lagaya", { mutating: true }),
   gmailInsert: t("gmail.user.messages.create", "gmail", "Inbox mein email rakh raha hoon", "Inbox mein email rakha", { mutating: true }),
-  gmailImport: t("gmail.user.import.create", "gmail", "Inbox mein email la raha hoon", "Inbox mein email laaya", { mutating: true }),
   gmailListLabels: t("gmail.user.labels.get", "gmail", "Labels dekh raha hoon", "Labels dekhe"),
   gmailCreateLabel: t("gmail.user.labels.create", "gmail", "Label bana raha hoon", "Label banaya", { mutating: true }),
-  gmailProfile: t("gmail.user.profile.get", "gmail", "Gmail account dekh raha hoon", "Gmail account dekha"),
 
   // Slack
   slackPost: t("slack.chat.postmessage.create", "slack", "Slack par likh raha hoon", "Slack par likha", { mutating: true }),
   slackListChannels: t("slack.conversations.list.list", "slack", "Slack channels dekh raha hoon", "Slack channels dekhe"),
-  slackAuthTest: t("slack.auth.test.list", "slack", "Slack connection dekh raha hoon", "Slack connection theek hai"),
   slackJoinChannel: t("slack.conversations.join.create", "slack", "Slack channel join kar raha hoon", "Slack channel join kiya", { mutating: true }),
 
   // Notion (API 2025-09-03: databases hold data sources; rows are queried per data source)
@@ -58,19 +61,10 @@ export const TOOLS = {
   notionGetDatabase: t("notion.databas.get", "notion", "Ledger database dekh raha hoon", "Ledger database dekha"),
   notionGetDataSource: t("notion.data_source.get", "notion", "Ledger ka dhancha dekh raha hoon", "Ledger ka dhancha dekha"),
   notionUpdateDataSource: t("notion.data_source.update", "notion", "Ledger ka dhancha bana raha hoon", "Ledger ka dhancha banaya", { mutating: true }),
-  notionCreateDataSource: t("notion.data_source.create", "notion", "Ledger bana raha hoon", "Ledger banaya", { mutating: true }),
   notionQuery: t("notion.query.create", "notion", "Ledger dekh raha hoon", "Ledger dekha"),
   notionCreatePage: t("notion.page.create", "notion", "Ledger mein likh raha hoon", "Ledger mein likha", { mutating: true }),
   notionUpdatePage: t("notion.page.update", "notion", "Ledger update kar raha hoon", "Ledger update kiya", { mutating: true }),
 
-  // Jira Cloud REST v3 (search uses the current /search/jql endpoint, not the retired /search)
-  jiraCreateIssue: t("jira.api.issue.create", "jira", "Jira task bana raha hoon", "Jira task banaya", { mutating: true }),
-  jiraGetIssue: t("jira.api.issue.get", "jira", "Jira task dekh raha hoon", "Jira task dekha"),
-  jiraSearch: t("jira.api.jql.create", "jira", "Jira mein dhoondh raha hoon", "Jira mein dhoondha"),
-  jiraGetProject: t("jira.api.project.get2", "jira", "Jira project dekh raha hoon", "Jira project dekha"),
-  jiraMyself: t("jira.api.myself.list", "jira", "Jira account dekh raha hoon", "Jira account dekha"),
-  // Demo reset only (npm run demo:reset): removes Bahi's own delivery tasks (label "bahi").
-  jiraDeleteIssue: t("jira.api.issue.delete2", "jira", "Jira task hata raha hoon", "Jira task hataya", { mutating: true }),
 } as const satisfies Record<string, ToolDef>;
 
 export type ToolKey = keyof typeof TOOLS;

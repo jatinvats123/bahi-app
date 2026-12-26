@@ -3,11 +3,12 @@ import { randomUUID } from "node:crypto";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
 import { generateText, hasToolCall, isStepCount } from "ai";
 import { getClientDirectory } from "../clients";
+import { getDb, type Db } from "../db/client";
 import { getEnv } from "../env";
 import { niyamFromEnv } from "../gst/niyam";
 import type { RunEvent, RunEventDraft } from "../events";
 import { getApprovalStore } from "../guardrails/approvals";
-import { explainInvoiceLive, swytchcodeHitlStatus } from "../guardrails/live";
+import { explainLive } from "../guardrails/live";
 import { getIntegrations } from "../integrations";
 import type { Integrations } from "../integrations/types";
 import { AGENT_PROVIDER_OPTIONS, AllModelsFailedError, createFallbackModel, modelCandidatesFromEnv, type FallbackModel } from "./model";
@@ -32,6 +33,8 @@ export interface RunOptions {
   signal?: AbortSignal;
   runId?: string;
   integrations?: Integrations;
+  /** Tests pass their own; otherwise the app database. */
+  db?: Db;
   now?: () => Date;
   /** Tests inject a model; otherwise Gemini -> backup key -> Groq from env. */
   model?: LanguageModelV4;
@@ -130,6 +133,15 @@ export async function runAgent(req: RunRequest, opts: RunOptions = {}): Promise<
     return done(null, null);
   }
 
+  let db: Db;
+  try {
+    db = opts.db ?? (await getDb());
+  } catch (e) {
+    console.error("[agent] database unavailable", e);
+    emit({ type: "error", recoverable: false, message: "Ledger ka database nahi mila, isliye kuch nahi kiya. DATABASE_URL check karein." });
+    return done(null, null);
+  }
+
   const state = createRunState();
   const controller = new AbortController();
   const onAbort = () => controller.abort(opts.signal?.reason);
@@ -140,12 +152,13 @@ export async function runAgent(req: RunRequest, opts: RunOptions = {}): Promise<
     store: getApprovalStore(),
     timeoutMs: env.APPROVAL_TIMEOUT_SEC * 1000,
     dashboardUrl: env.BAHI_PUBLIC_URL.replace(/\/$/, ""),
-    ...(integrations.mode === "live" ? { explainInvoice: explainInvoiceLive, swytchcodeStatus: swytchcodeHitlStatus } : {}),
+    ...(integrations.mode === "live" ? { explain: explainLive } : {}),
   };
 
   const gst = niyamFromEnv();
   const tools = createAgentTools({
     integrations,
+    db,
     emit,
     command: text,
     clients: getClientDirectory(),

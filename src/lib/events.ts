@@ -9,7 +9,8 @@ import { z } from "zod";
  * Changing a shape here means updating run-reducer.ts and its tests in the same change.
  */
 
-export const INTEGRATIONS = ["paypal", "gmail", "slack", "notion", "jira"] as const;
+/** "jira" is only here so runs recorded before December 2026 still parse; no live code uses it. */
+export const INTEGRATIONS = ["razorpay", "paypal", "gmail", "slack", "notion", "jira"] as const;
 export const IntegrationSchema = z.enum(INTEGRATIONS);
 export type Integration = z.infer<typeof IntegrationSchema>;
 
@@ -102,6 +103,8 @@ export const PolicyEventSchema = z.object({
   decision: PolicyDecisionSchema,
   policyId: z.string(),
   message: z.string(),
+  /** The Swytchcode CLI's own exit code: 6 = blocked, 7 = waiting for approval. Optional (added Dec 2026). */
+  exitCode: z.number().int().nullable().optional(),
 });
 
 export const ApprovalStatusSchema = z.enum(["pending", "approved", "denied", "expired"]);

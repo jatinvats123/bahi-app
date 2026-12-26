@@ -1,0 +1,11 @@
+.git
+.next
+node_modules
+data
+.env*
+!.env.example
+test-results
+playwright-report
+.tmp
+docs/screenshots
+.swytchcode/integrations/policies.json

@@ -1,3 +1,5 @@
+import { getDb } from "@/lib/db/client";
+import { reseedFixtures } from "@/lib/db/seed";
 import { getEnv } from "@/lib/env";
 import { resetMockWorld } from "@/lib/integrations/mock/world";
 
@@ -5,7 +7,7 @@ export const runtime = "nodejs";
 
 /**
  * POST /api/demo/reset -> reseed the mock world (ledger, inbox, invoices) from fixtures/.
- * Mock mode only: live sandbox data is real history (Notion, PayPal) and is never wiped from here.
+ * Mock mode only: live sandbox data is real history (Razorpay, PayPal, Notion) and is never wiped from here.
  * Run history (data/runs.json) is kept either way. Disabled in the public demo (an admin action).
  */
 export async function POST() {
@@ -16,5 +18,6 @@ export async function POST() {
     return Response.json({ error: "Live sandbox ka data yahan se reset nahi hota. Mock mode mein hi reset hota hai." }, { status: 409 });
   }
   resetMockWorld();
+  await reseedFixtures(await getDb());
   return Response.json({ ok: true, message: "Mock data fixtures se dobara bhar diya." });
 }

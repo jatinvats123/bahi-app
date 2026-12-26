@@ -11,7 +11,7 @@ export interface GuardrailStatus {
   /** policies.json matches what `npm run policies:sync` would write. */
   inSync: boolean;
   fileMissing: boolean;
-  approvalMode: "gate" | "swytchcode";
+  approvalMode: "desk" | "native";
   approvalTimeoutSec: number;
   idempotency: { library: string; mode: string; header: string | null }[];
 }

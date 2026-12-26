@@ -1,4 +1,4 @@
-# Live setup (Swytchcode + 5 sandbox accounts)
+# Live setup
 
 Mock mode needs none of this: `copy .env.example .env.local` (or nothing at all) and `npm run dev`.
 Live mode sends every action through Swytchcode to real sandbox accounts. Do the steps below once,
@@ -7,9 +7,39 @@ in PowerShell, in the repo folder. About 20 minutes.
 ## 0. Swytchcode CLI
 
 ```powershell
-npm install -g swytchcode
+npm install -g swytchcode@latest
+swy --version        # must be 2.28 or newer: older ones reject the policies and stop every call
 swy login            # browser sign-in; check with: swy whoami
 ```
+
+**Windows with Smart App Control on:** Windows refuses to start the unsigned `swytchcode.exe` 2.28 ("An Application
+Control policy has blocked this file"). Run Bahi in Docker instead (section 0b); mock mode still works without it.
+
+## 0a. Razorpay (test mode)
+
+1. https://dashboard.razorpay.com, switch to **Test mode**, then **Account & Settings > API keys > Generate test key**.
+   The key id starts with `rzp_test_`. Bahi refuses any other.
+2. `swy auth connect razorpay --library payment_links`: user name = key id, password = key secret. Docker does this for you.
+3. **Account & Settings > Webhooks > Add**: URL `https://<your host>/api/webhooks/razorpay`, a secret of your own (same
+   value in `RAZORPAY_WEBHOOK_SECRET`), events `payment_link.paid`, `payment_link.partially_paid`, `payment_link.cancelled`.
+   On a laptop the URL needs a tunnel, because Razorpay must be able to reach it.
+
+The four calls (create, find, fetch, cancel a link, and refund) are a hand-written Swytchcode provider in
+`.swytchcode/integrations/Razorpay/payment_links`. Razorpay has one address for test and live; the key decides.
+
+## 0b. Docker (always-on server, or Windows with Smart App Control)
+
+```powershell
+copy .env.example .env      # fill in the Docker, Razorpay and model sections
+docker compose up -d --build
+docker compose exec bahi swy auth status
+```
+
+Postgres and `/data` (Swytchcode credentials, sign-in, run history) are volumes, so they survive restarts. Put HTTPS in
+front before making it public. OAuth providers (Gmail, Slack, Notion): `docker compose exec bahi swy auth connect gmail --json`
+prints the link to open.
+
+For the visitor demo set `LIVE_GUEST=1` and `OWNER_PASSWORD`. Visitors land on `/live`; every other page asks for the password.
 
 The repo already contains `.swytchcode/` (enabled tools, integration bundles, manifest). If the bundles are
 missing (fresh clone without them), run `swy bootstrap`.
@@ -21,13 +51,12 @@ npm run swytch:configure              # shows what it will change
 npm run swytch:configure -- --apply   # writes it
 ```
 
-It switches `.swytchcode/tooling.json` to `production` mode (in `sandbox` mode Swytchcode sends every call to
-`http://localhost`), pins **both** PayPal endpoints to `https://api-m.sandbox.paypal.com` (PayPal stays
-sandbox-only whatever the mode; Bahi also refuses any PayPal call that is not the sandbox), turns on PayPal
-idempotency (`PayPal-Request-Id`) and token refresh for the OAuth providers, and sets the Jira site from
-`JIRA_BASE_URL` (step 6). Re-run it after `swy get`, `swy sync` or `swy bootstrap`.
+It pins **both** PayPal endpoints to `https://api-m.sandbox.paypal.com` (Bahi also refuses any PayPal call that is not the
+sandbox), and turns on PayPal idempotency and token refresh for the OAuth providers. It never changes the project mode:
+Gmail, Slack and Notion have no sandbox endpoint, so the project runs in `production` mode and safety comes from the PayPal
+pin and the Razorpay test key. Re-run it after `swy get`, `swy sync` or `swy bootstrap`.
 
-## 2. PayPal sandbox
+## 2. PayPal sandbox (only for clients who pay in a foreign currency)
 
 1. Open https://developer.paypal.com/dashboard/ and log in. Switch the toggle at the top to **Sandbox**.
 2. **Testing Tools > Sandbox Accounts**: note the **Business** account email (this is the merchant, put it in
@@ -60,7 +89,7 @@ own mailbox.
 (Human approval messages from Swytchcode policies are configured separately, per Swytchcode workspace, at
 https://app.swytchcode.com > Settings > Workspaces > HITL Notifications. That is phase 4.)
 
-## 5. Notion
+## 5. Notion (optional copy of the ledger)
 
 1. Create a page named **Bahi** in your workspace.
 2. Inside it type `/database`, choose **Database - Inline**, and name it exactly **Bahi Ledger**. Leave it
@@ -68,15 +97,8 @@ https://app.swytchcode.com > Settings > Workspaces > HITL Notifications. That is
    click is manual.)
 3. `swy auth connect Notion` and, on the page picker, share the **Bahi** page.
 4. `npm run setup:notion` finds the database, sets the exact schema (Client, Client Email, Amount INR,
-   Description, Invoice ID, Invoice URL, Status, Issued, Due, Last reminder, Jira key, Intent key) and prints
+   Description, Invoice ID, Invoice URL, Status, Issued, Due, Last reminder, Intent key) and prints
    `NOTION_LEDGER_DATABASE_ID` and `NOTION_LEDGER_DATA_SOURCE_ID` for `.env.local`. Safe to re-run.
-
-## 6. Jira
-
-1. On your Atlassian site (e.g. `https://yourname.atlassian.net`) create a project with key **BAHI**
-   (any template, team-managed is fine). It must have the **Task** issue type.
-2. Put the site URL in `JIRA_BASE_URL`, then run `npm run swytch:configure -- --apply` again.
-3. `swy auth connect Jira` and allow access to that site.
 
 ## 7. `.env.local` and client emails
 
@@ -84,7 +106,8 @@ https://app.swytchcode.com > Settings > Workspaces > HITL Notifications. That is
 SWYTCH_MODE=live
 BUSINESS_EMAIL=you@gmail.com
 PAYPAL_MERCHANT_EMAIL=sb-xxxx@business.example.com
-JIRA_BASE_URL=https://yourname.atlassian.net
+DATABASE_URL=                        # blank = embedded Postgres in data/pg
+RAZORPAY_WEBHOOK_SECRET=...
 NOTION_LEDGER_DATABASE_ID=...        # from npm run setup:notion
 NOTION_LEDGER_DATA_SOURCE_ID=...     # from npm run setup:notion
 ```
@@ -102,8 +125,8 @@ NOTION_LEDGER_DATA_SOURCE_ID=...     # from npm run setup:notion
 ## 8. Check
 
 ```powershell
-swy auth status                      # all five connected
-npm run smoke:swytch                 # 5 green, posts "Bahi smoke test ok" to #bahi-ops
+swy auth status                      # the ones you use are connected
+npm run smoke:swytch                 # all green, posts "Bahi smoke test ok" to #bahi-ops
 npm run smoke:swytch -- --write      # also creates one PayPal draft invoice and deletes it
 npm run seed:gmail -- --apply        # optional: puts the S3 demo emails in the inbox
 npm run dev                          # Settings page shows the same checks live
@@ -124,10 +147,11 @@ npm run dev                          # Settings page shows the same checks live
 ## 10. Live scenarios
 
 ```powershell
-# SWYTCH_MODE=live in .env.local, all five providers connected (sections 2-6)
+# SWYTCH_MODE=live in .env.local, providers connected
+npm run demo:reset              # the stage story, with real test links
 npm run seed:inbox -- --dry     # preview
-npm run seed:inbox              # records a payment on Sharma's open PayPal invoice + inserts 3 emails
-npm run scenario -- S1          # runs S1 live and verifies the PayPal invoice, Notion row and Slack post
+npm run seed:inbox              # inserts 3 emails
+npm run scenario -- S1          # runs S1 live and verifies the ledger row and the Razorpay link
 npm run dev                     # then say S1, S3, S4, S6 from the Command page
 ```
 

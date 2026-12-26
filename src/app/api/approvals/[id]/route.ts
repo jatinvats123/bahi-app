@@ -14,12 +14,14 @@ const REASON: Record<string, string> = {
 /**
  * POST /api/approvals/:id { decision: "approve" | "deny" } -> the owner's decision from the
  * Bahi dashboard. The waiting run picks it up within a second and continues or stops.
- * No auth: Bahi runs on the owner's own machine (never expose it publicly).
+ * On a public server OWNER_PASSWORD guards this route (src/proxy.ts).
  */
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const parsed = BodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "decision approve ya deny hona chahiye" }, { status: 400 });
+  // APPROVAL_MODE=native: only Swytchcode's own approver can release the call.
+  if ((await getApprovalStore().peek(id))?.via === "swytchcode") return Response.json({ error: "Ye approval Swytchcode mein hoga (Slack), yahan nahi." }, { status: 409 });
   const r = await getApprovalStore().decide(id, parsed.data.decision === "approve" ? "approved" : "denied", "Owner (Bahi dashboard)");
   if (!r.ok) return Response.json({ error: REASON[r.reason] ?? "Nahi ho paya.", record: r.record ?? null }, { status: r.reason === "not_found" ? 404 : 409 });
   return Response.json({ record: r.record });

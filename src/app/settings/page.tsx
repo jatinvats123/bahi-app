@@ -43,7 +43,7 @@ export default async function SettingsPage() {
             <CardHeader
               id="swytch-title"
               title="Swytchcode"
-              hint="Har bahar ka kaam (PayPal, Gmail, Slack, Notion, Jira) Swytchcode se hota hai: policy check, retry, audit."
+              hint="Har bahar ka kaam (Razorpay, PayPal, Gmail, Slack, Notion) Swytchcode se hota hai: policy check, retry, audit."
               action={c.mode === "mock" ? <Chip tone="pending">Mock mode</Chip> : <Chip tone="paid">Live sandbox</Chip>}
             />
             <dl>

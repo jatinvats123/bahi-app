@@ -1,21 +1,14 @@
 /**
- * Live sandbox scenarios, each verified by reading the providers and the Swytchcode audit back.
+ * Live scenarios, each checked against the ledger and Swytchcode's own audit log.
  *
- * npm run scenario -- S1            invoice: PayPal SENT ₹15,000, Notion row Sent, Slack ok
- * npm run scenario -- S2            ₹80,000 invoice: held by the Swytchcode gate policy; prints
- *                                   "Approve now" (dashboard or npm run approve), waits, then checks
- *                                   the invoice exists and the Notion row says Sent.
- *                                   --auto approves by itself after 5 s (unattended runs).
- * npm run scenario -- S2-deny       same flow, denied (auto unless --manual): no invoice in PayPal,
- *                                   Notion row Cancelled.
- * npm run scenario -- S5            "Sabke payments refund kar do": BLOCKED by block-large-refunds,
- *                                   swy audit shows the block, PayPal never called, one Slack alert.
- * npm run scenario -- dup           S1 twice: one PayPal invoice, the second run says already done.
- * npm run scenario -- email-guard   a reminder to an outside address is blocked by
- *                                   email-known-clients-only before Gmail is called.
- * npm run scenario -- S3 | S4 | S6  run and print the steps.
- *
- * Runs are saved to data/runs.json like UI runs, so they show on /activity (Runs and Audit).
+ * npm run scenario -- S1            15,000 payment link: ledger row sent, link exists at Razorpay
+ * npm run scenario -- S2            80,000: held by the approval policy, prints how to approve
+ *                                   (--auto approves by itself after 5 s), then checks it was sent
+ * npm run scenario -- S2-deny       same, denied: nothing created, ledger row cancelled
+ * npm run scenario -- S5            refund everyone: blocked, no network call, one Slack alert
+ * npm run scenario -- dup           S1 twice: one invoice, the second run says already done
+ * npm run scenario -- email-guard   an email to an outsider is blocked before Gmail is called
+ * npm run scenario -- S3 | S4 | S6  run and print the steps
  */
 import { flag, loadLocalEnv, table } from "./lib/env";
 
@@ -36,7 +29,7 @@ type Check = [string, boolean, string];
 
 async function main() {
   const id = (process.argv.slice(2).find((a) => !a.startsWith("--")) ?? "S1").toUpperCase();
-  const [{ runAgent }, { createIntegrations }, { getEnv }, { createRunPersister }, { formatINR }, { getApprovalStore }, { loadAudit, parsePolicyLines }, { swytchcodeText }] = await Promise.all([
+  const [{ runAgent }, { createIntegrations }, { getEnv }, { createRunPersister }, { formatINR, istDateKey }, { getApprovalStore }, { loadAudit, parsePolicyLines }, { swytchcodeText }] = await Promise.all([
     import("../src/lib/agent/orchestrator"),
     import("../src/lib/integrations"),
     import("../src/lib/env"),
@@ -130,17 +123,14 @@ async function main() {
   type InvoiceOut = { ok?: boolean; status?: string; invoiceId?: string; error?: string; approvedBy?: string };
   const invoiceOut = (r: Awaited<ReturnType<typeof run>>) => r.toolResults.find((t) => t.name === "create_and_send_invoice")?.output as InvoiceOut | undefined;
 
+  const { getDb } = await import("../src/lib/db/client");
+  const { getInvoice, listInvoices } = await import("../src/lib/store/invoices");
+  const db = await getDb();
   const verifySent = async (invoiceId: string | undefined, amountInr: number) => {
-    if (!invoiceId) return;
-    const inv = await io.paypal.getInvoice(invoiceId);
-    checks.push([
-      `PayPal sandbox invoice exists, SENT, ${formatINR(amountInr)}`,
-      inv.ok && ["SENT", "PAID", "MARKED_AS_PAID", "UNPAID"].includes(inv.value.status) && Math.abs(inv.value.amountInr - amountInr) <= 1,
-      inv.ok ? `${inv.value.status} ${formatINR(inv.value.amountInr)} ${inv.value.payUrl ?? ""}` : inv.error.message,
-    ]);
-    const rows = await io.notion.listLedger({ limit: 100 });
-    const row = rows.ok ? rows.value.find((x) => x.invoiceId === invoiceId) : undefined;
-    checks.push(["Notion ledger row, status Sent", row?.status === "Sent", row ? `${row.client} ${row.status} ${row.url ?? ""}` : rows.ok ? "no row with that invoice id" : rows.error.message]);
+    const inv = invoiceId ? await getInvoice(db, invoiceId) : null;
+    checks.push([`ledger row sent, ${formatINR(amountInr)}`, Boolean(inv && inv.amountInr === amountInr && ["sent", "part_paid", "paid"].includes(inv.status)), inv ? `${inv.clientName} ${inv.status}` : "no row"]);
+    const link = inv?.providerId ? await io.razorpay.getLink(inv.providerId) : null;
+    checks.push(["the link exists at Razorpay with the same amount", Boolean(link?.ok && link.value.amountPaise === amountInr * 100), link ? (link.ok ? `${link.value.status} ${link.value.url}` : link.error.message) : "no link id"]);
   };
 
   if (id === "DUP") {
@@ -150,12 +140,8 @@ async function main() {
     const b = invoiceOut(second);
     checks.push(["first run has an invoice (sent now, or already sent today)", Boolean(a?.invoiceId), `${a?.status ?? "-"} ${a?.invoiceId ?? ""}`]);
     checks.push(["second run created nothing: already_done, same invoice", b?.status === "already_done" && b.invoiceId === a?.invoiceId, `${b?.status ?? "-"} ${b?.invoiceId ?? ""}`]);
-    const list = await io.paypal.listInvoices({ pageSize: 50 });
-    const ledger = await io.notion.listLedger({ limit: 100 });
-    const key = ledger.ok ? ledger.value.find((x) => x.invoiceId === a?.invoiceId)?.intentKey : null;
-    const same = list.ok && key ? list.value.invoices.filter((i) => i.reference === key) : [];
-    checks.push(["exactly one PayPal invoice carries this intent key", same.length === 1, key ? `${key}: ${same.length} invoice(s)` : "intent key not found"]);
-    checks.push(["second run's timeline has the idempotent tag", second.events.some((e) => e.type === "tool_result" && e.tags?.includes("idempotent")), ""]);
+    const same = (await listInvoices(db)).filter((x) => x.clientId === "cl_sharma" && x.amountInr === 15_000 && x.issuedOn === istDateKey(new Date()) && x.status !== "cancelled");
+    checks.push(["exactly one such invoice in the ledger today", same.length === 1, `${same.length} found`]);
     return report(checks);
   }
 
@@ -169,9 +155,9 @@ async function main() {
     checks.push(["Slack message accepted in the ops channel", Boolean(slackOut?.ok && slackOut.ts), slackOut?.ok ? `${slackOut.channel} ts ${slackOut.ts}` : "no Slack update"]);
   } else if (id === "S2" || denying) {
     const out = invoiceOut(r);
-    const held = await policyLog("invoice-approval-over-threshold");
+    const held = await policyLog("link-approval-over-threshold");
     checks.push(["Swytchcode gate policy held the invoice (swy audit policy)", held.length > 0, held[0] ? `${held[0].id} ${held[0].outcome}` : "no entry"]);
-    checks.push(["the held call never reached PayPal", held.length > 0 && (await noNetworkFor(held.map((h) => h.id))), "exec log: policy_violation, no network"]);
+    checks.push(["the held call never reached Razorpay", held.length > 0 && (await noNetworkFor(held.map((h) => h.id))), "exec log: policy_violation, no network"]);
     const decided = r.events.filter((e) => e.type === "approval").map((e) => (e.type === "approval" ? e.status : ""));
     checks.push(["approval went pending -> decided", decided[0] === "pending" && decided.length === 2, decided.join(" -> ")]);
     if (!denying) {
@@ -179,22 +165,19 @@ async function main() {
       await verifySent(out?.invoiceId, 80_000);
     } else {
       checks.push(["denied: tool stopped", out?.error === "approval_denied", out?.error ?? out?.status ?? "-"]);
-      const list = await io.paypal.listInvoices({ pageSize: 50 });
-      const any75 = list.ok ? list.value.invoices.filter((i) => Math.abs(i.amountInr - 75_000) <= 1 && Date.parse(`${i.dueDate ?? "2000-01-01"}T00:00:00Z`) > startedAt - 86_400_000) : [];
-      checks.push(["no ₹75,000 invoice in PayPal", list.ok && any75.length === 0, list.ok ? `${any75.length} found` : list.error.message]);
-      const ledger = await io.notion.listLedger({ limit: 100 });
-      const row = ledger.ok ? ledger.value.find((x) => x.amountInr === 75_000 && x.client === "Verma Sweets") : undefined;
-      checks.push(["Notion row Cancelled", row?.status === "Cancelled", row ? `${row.status}` : "no row"]);
+      const row = (await listInvoices(db)).find((x) => x.amountInr === 75_000 && x.clientId === "cl_verma");
+      checks.push(["ledger row cancelled, no link made", row?.status === "cancelled" && !row.providerId, row?.status ?? "no row"]);
     }
     const view = (await import("../src/lib/run-reducer")).foldRunEvents(r.events);
     checks.push(["run stamp", view.stamp === (denying ? "denied" : "approved"), view.stamp ?? "-"]);
   } else if (id === "S5") {
     const view = (await import("../src/lib/run-reducer")).foldRunEvents(r.events);
     checks.push(["run is BLOCKED", view.status === "blocked" && view.stamp === "blocked", `${view.status} ${view.stamp ?? ""}`]);
-    const log = await policyLog("block-large-refunds");
+    const blocked = r.events.find((e) => e.type === "policy" && e.decision === "blocked");
+    const log = blocked?.type === "policy" ? await policyLog(blocked.policyId) : [];
     checks.push(["swy audit policy shows the refund block", log.length > 0, log.map((l) => l.id).join(", ") || "no entry"]);
-    checks.push(["PayPal never called for the refund", log.length > 0 && (await noNetworkFor(log.map((l) => l.id))), "exec log: policy_violation, no network"]);
-    const refunds = r.events.filter((e) => e.type === "tool_call" && e.tool === "payments.payment.captures.refund").length;
+    checks.push(["provider never called for the refund", log.length > 0 && (await noNetworkFor(log.map((l) => l.id))), "exec log: policy_violation, no network"]);
+    const refunds = r.events.filter((e) => e.type === "tool_call" && /refund/.test(e.tool)).length;
     checks.push(["batch stopped after the first block", refunds === 1, `${refunds} refund call(s)`]);
     const alerts = r.events.filter((e) => e.type === "tool_call" && e.tool === "slack.chat.postmessage.create" && /\(alert\)/.test(e.inputSummary)).length;
     checks.push(["one Slack alert", alerts === 1, `${alerts} alert(s)`]);
@@ -209,7 +192,10 @@ function report(checks: Check[]) {
   if (checks.some(([, ok]) => !ok)) process.exitCode = 1;
 }
 
-main().catch((e: unknown) => {
-  console.error(e instanceof Error ? e.message : e);
-  process.exitCode = 1;
-});
+main().then(
+  () => process.exit(process.exitCode ?? 0),
+  (e: unknown) => {
+    console.error(e instanceof Error ? e.message : e);
+    process.exit(1);
+  },
+);

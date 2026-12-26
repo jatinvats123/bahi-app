@@ -64,3 +64,6 @@ __pycache__/
 /playwright-report/
 /blob-report/
 /playwright/.cache/
+
+# embedded Postgres (live without DATABASE_URL)
+data/pg/

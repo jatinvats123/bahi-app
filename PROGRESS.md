@@ -12,6 +12,30 @@ Running log across phases. Update at the end of every phase (see CLAUDE.md secti
 - [-] 6. Laya System-1 layer (optional): **skipped** by decision (26 Sep); Laya removed from UI, env and docs
 - [x] **7. Demo hardening and submission** (26 Sep 2026): `demo:reset`, failure drills, network hardening, README + architecture diagram, runbook, pitch; S1-S6 verified live after a reset
 
+## Upgrade phase 1: live core (26 Dec 2026)
+
+Goal: from an assistant that sends invoices to an agent that gets small businesses paid.
+
+### Done
+
+- **Ledger in Postgres** (`src/lib/db`, Drizzle, migrations in `drizzle/`): customers, invoices, payments, events, approvals, jobs. Money in minor units, "overdue" worked out from `dueOn`. `DATABASE_URL`, or embedded Postgres (PGlite) without it; mock mode and tests use it in memory. Notion is an optional copy.
+- **Razorpay** as a hand-written Swytchcode provider (`Razorpay.payment_links@1.0.0`). Standard links, no `upi_link`. INR clients use Razorpay, others (`"currency": "USD"`) PayPal.
+- **Webhook** `/api/webhooks/razorpay`: signature on the raw body, repeats ignored by event id and payment id, payment + invoice in one transaction, full and partial.
+- **Policies version 2**: 9 rules, 6 new with inline tests. PAN and Aadhaar in code. CI validates both approval modes.
+- **Approvals**: desk (default) and native. **Jobs**: payment follow-up, lost replies, native approvals.
+- **Visitor demo** `/live`: real calls, fixed recipient, capped per address and day, LIVE TEST or RECORDED on each run, "Try to trick Bahi". `OWNER_PASSWORD` guards everything else (`src/proxy.ts`).
+- **Docker**: app + CLI 2.28.5 + Postgres, credentials on a volume.
+- **Removed**: Jira (adapter, tools, env, scripts), PayPal as the default, 11 allowed tools nothing used. The Jira bundle files are still in `.swytchcode/integrations/Jira`; `"jira"` stays in the event enum so old recordings play.
+
+### Learned (trust these over the docs)
+
+- swytchcode 2.28 ignores stdin for a named tool unless `--stdin` is passed. 2.23 rejects version-2 policies and then stops every call.
+- A custom provider with a user name and password needs `auth.type` and `init_details.auth_type` = `basic_auth`. `api_key` sends `Bearer`. `RAZORPAY_API_KEY` shows in `swy whoami` but is not used for calls, so the key must be connected.
+- `SWYTCHCODE_BASE_URL_RAZORPAY_PAYMENT_LINKS` had no effect on this provider; tests change `manifest.json` instead.
+- Windows Smart App Control blocks the unsigned 2.28.5 exe. 2.23.5 is installed on this laptop, so live mode here means Docker.
+- `npm install` on Windows drops Linux-only entries from `package-lock.json`, which breaks `npm ci` on Linux. Update the lockfile inside a Linux container.
+- The project already ran in Swytchcode `production` mode: Gmail, Slack and Notion have no sandbox endpoint.
+
 ## Phase 7: demo hardening and submission (done)
 
 ### Done

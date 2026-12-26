@@ -51,12 +51,14 @@ export function ApprovalCard({
   compact = false,
   onDecided,
   readOnly = false,
+  path = "/api/approvals",
 }: {
   data: ApprovalCardData;
   compact?: boolean;
   onDecided?: () => void;
   /** A recorded run: the decision comes from the recording, so no buttons. */
   readOnly?: boolean;
+  path?: string;
 }) {
   const [busy, setBusy] = useState<"approve" | "deny" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -71,7 +73,7 @@ export function ApprovalCard({
     setBusy(decision);
     setProblem(null);
     try {
-      const res = await fetch(`/api/approvals/${encodeURIComponent(data.approvalId)}`, {
+      const res = await fetch(`${path}/${encodeURIComponent(data.approvalId)}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ decision }),
@@ -109,7 +111,7 @@ export function ApprovalCard({
             {data.policyId}
           </Chip>
         ) : null}
-        <Chip mono>Slack {data.channel}</Chip>
+        {data.channel.startsWith("#") ? <Chip mono>Slack {data.channel}</Chip> : null}
         {countdown ? <Chip tone="pending" mono>{countdown} baaki</Chip> : null}
         {!pending && data.by ? <Chip>{data.by}</Chip> : null}
       </div>
@@ -124,7 +126,9 @@ export function ApprovalCard({
         ) : canDecide ? (
           <div className="mt-3">
             <p className="text-[13px] text-ink-soft">
-              Slack {data.channel} mein bheja gaya. <span className="font-semibold text-ink">Yahan approve karein</span> ya Slack wale link se.
+              {data.channel.startsWith("#") ? <>Slack {data.channel} mein bheja gaya. </> : null}
+              <span className="font-semibold text-ink">Yahan approve karein</span>
+              {data.channel.startsWith("#") ? " ya Slack wale link se." : " ya mana karein."}
             </p>
             <div className="mt-2.5 flex flex-wrap gap-2">
               <Button variant="primary" size="sm" disabled={busy !== null} onClick={() => void decide("approve")} data-approve>
@@ -142,7 +146,7 @@ export function ApprovalCard({
         )
       ) : (
         <p className="mt-2.5 text-[12.5px] text-ink-soft">
-          {status === "approved" ? "Approve hua. Invoice aage bheja gaya." : status === "denied" ? "Mana kiya gaya. PayPal tak kuch nahi gaya." : "Samay khatam. PayPal tak kuch nahi gaya."}
+          {status === "approved" ? "Approve hua. Invoice aage bheja gaya." : status === "denied" ? "Mana kiya gaya. Bahar kuch nahi gaya." : "Samay khatam. Bahar kuch nahi gaya."}
           <span className="num ml-1.5 text-ink-faint-text">{formatTimeIST(data.since)}</span>
         </p>
       )}

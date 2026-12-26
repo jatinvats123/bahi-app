@@ -817,5 +817,32 @@
         "scope": "call"
       }
     }
+  },
+  "Razorpay.payment_links@1.0.0": {
+    "version": "1.0.0",
+    "sandbox_endpoint": "https://api.razorpay.com",
+    "production_endpoint": "https://api.razorpay.com",
+    "methods": 5,
+    "auth": {
+      "type": "basic_auth",
+      "provider_slug": "Razorpay"
+    },
+    "init_details": {
+      "VERSION": "2.0.2",
+      "auth_type": "basic_auth"
+    },
+    "execution_policy": {
+      "max_retries": 0,
+      "http_timeout_ms": 20000,
+      "connect_timeout_ms": 5000,
+      "total_timeout_ms": 25000,
+      "on_401": "fail",
+      "max_concurrent": 5,
+      "max_response_bytes": 102400,
+      "idempotency": {
+        "mode": "none",
+        "scope": "call"
+      }
+    }
   }
 }

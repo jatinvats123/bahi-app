@@ -1,10 +1,10 @@
 import "server-only";
 import { getEnv } from "../env";
 import { createGmailLive } from "./gmail/live";
-import { createJiraLive } from "./jira/live";
-import { createGmailMock, createJiraMock, createNotionMock, createPaypalMock, createSlackMock } from "./mock/adapters";
+import { createGmailMock, createNotionMock, createPaypalMock, createRazorpayMock, createSlackMock } from "./mock/adapters";
 import { createNotionLive } from "./notion/live";
 import { createPaypalLive } from "./paypal/live";
+import { createRazorpayLive } from "./razorpay/live";
 import { createSlackLive } from "./slack/live";
 import type { Integrations } from "./types";
 
@@ -15,9 +15,9 @@ import type { Integrations } from "./types";
 
 export function createIntegrations(mode: "live" | "mock"): Integrations {
   if (mode === "live") {
-    return { mode, paypal: createPaypalLive(), gmail: createGmailLive(), slack: createSlackLive(), notion: createNotionLive(), jira: createJiraLive() };
+    return { mode, razorpay: createRazorpayLive(), paypal: createPaypalLive(), gmail: createGmailLive(), slack: createSlackLive(), notion: createNotionLive() };
   }
-  return { mode, paypal: createPaypalMock(), gmail: createGmailMock(), slack: createSlackMock(), notion: createNotionMock(), jira: createJiraMock() };
+  return { mode, razorpay: createRazorpayMock(), paypal: createPaypalMock(), gmail: createGmailMock(), slack: createSlackMock(), notion: createNotionMock() };
 }
 
 let current: Integrations | undefined;

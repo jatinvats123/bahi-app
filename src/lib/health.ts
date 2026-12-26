@@ -49,7 +49,7 @@ export interface HealthReport {
 }
 
 /** Provider slugs as the swy CLI spells them (see its "run swytchcode auth connect Slack" hints). */
-export const PROVIDER_SLUG: Record<Integration, string> = { paypal: "PayPal", gmail: "Gmail", slack: "Slack", notion: "Notion", jira: "Jira" };
+export const PROVIDER_SLUG: Record<Integration, string> = { razorpay: "razorpay", paypal: "PayPal", gmail: "Gmail", slack: "Slack", notion: "Notion", jira: "Jira" };
 
 const SLOW_MS = 6000;
 
@@ -98,6 +98,10 @@ async function check(integration: Integration, what: string, run: () => Promise<
 export function checkIntegrations(i: Integrations): Promise<IntegrationHealth[]> {
   const env = getEnv();
   return Promise.all([
+    check("razorpay", "Find a link", async () => {
+      const r = await i.razorpay.findLink("bahi-health-check");
+      return r.ok ? { ...r, value: "test key works" } : r;
+    }),
     check("paypal", "List invoices (1)", async () => {
       const r = await i.paypal.listInvoices({ pageSize: 1 });
       return r.ok ? { ...r, value: `${r.value.total ?? r.value.invoices.length} invoice(s) found` } : r;
@@ -113,10 +117,6 @@ export function checkIntegrations(i: Integrations): Promise<IntegrationHealth[]>
     check("notion", "Query ledger (1)", async () => {
       const r = await i.notion.listLedger({ limit: 1 });
       return r.ok ? { ...r, value: r.value.length ? "Bahi Ledger reachable" : "Bahi Ledger reachable, empty" } : r;
-    }),
-    check("jira", `Get project ${env.JIRA_PROJECT_KEY}`, async () => {
-      const r = await i.jira.getProject();
-      return r.ok ? { ...r, value: `${r.value.key}: ${r.value.name}` } : r;
     }),
   ]);
 }

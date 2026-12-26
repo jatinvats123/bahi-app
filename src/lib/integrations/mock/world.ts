@@ -6,10 +6,10 @@ import { ownerMessage } from "../../swytch/errors";
 import { TOOLS, type ToolKey } from "../../swytch/tools";
 import { INTEGRATION_LABEL } from "../../verbs";
 import type { InvoiceStatus } from "../../ledger";
-import type { CallInput } from "../../guardrails/policies";
+import type { CallInput, PastCall } from "../../guardrails/policies";
 import { failure, type Outcome } from "../result";
 import { mockPoliciesFor, mockPolicyCheck } from "./policy";
-import { NOTION_STATUS_FROM_APP, type CallCtx, type EmailMessage, type JiraIssue, type LedgerRow, type PaypalInvoice, type SlackPost } from "../types";
+import { NOTION_STATUS_FROM_APP, type CallCtx, type EmailMessage, type LedgerRow, type PaymentLink, type PaypalInvoice, type SlackPost } from "../types";
 
 /**
  * In-memory world behind the mock adapters (SWYTCH_MODE=mock). Seeded from
@@ -38,10 +38,11 @@ const PAYPAL_STATUS: Record<InvoiceStatus, string> = {
   draft: "DRAFT",
   awaiting_approval: "DRAFT",
   sent: "SENT",
+  part_paid: "PARTIALLY_PAID",
   overdue: "SENT",
   paid: "PAID",
+  disputed: "SENT",
   cancelled: "CANCELLED",
-  refunded: "REFUNDED",
 };
 
 export interface MockWorld {
@@ -50,13 +51,16 @@ export interface MockWorld {
   inbox: Map<string, EmailMessage>;
   sent: { id: string; threadId: string; to: string; subject: string; text: string }[];
   slack: (SlackPost & { text: string })[];
-  jira: (JiraIssue & { labels: string[] })[];
+  /** Razorpay links by plink id. */
+  links: Map<string, PaymentLink>;
+  /** Calls that passed the policies, for rules about earlier calls (repeat, sum, returned_by). */
+  history: PastCall[];
   seq: number;
 }
 
 function seed(now: Date): MockWorld {
   const clients = new Map(getClients().map((c) => [c.id, c]));
-  const w: MockWorld = { invoices: new Map(), ledger: new Map(), inbox: new Map(), sent: [], slack: [], jira: [], seq: 100 };
+  const w: MockWorld = { invoices: new Map(), ledger: new Map(), inbox: new Map(), sent: [], slack: [], links: new Map(), history: [], seq: 100 };
   for (const inv of getInvoices(now)) {
     const client = clients.get(inv.clientId);
     w.invoices.set(inv.id, {
@@ -73,6 +77,20 @@ function seed(now: Date): MockWorld {
       reference: `mock-${inv.id}`,
       paidAmount: inv.status === "paid" ? inv.amountInr : null,
     });
+    const paid = inv.status === "paid";
+    const link: PaymentLink = {
+      id: `plink_mock_${inv.id}`,
+      referenceId: `mock-${inv.id}`,
+      status: paid ? "paid" : "created",
+      amountPaise: inv.amountInr * 100,
+      paidPaise: paid ? inv.amountInr * 100 : 0,
+      currency: "INR",
+      url: `https://rzp.io/i/mock-${inv.id}`,
+      paymentIds: paid ? [`pay_mock_${inv.id}`] : [],
+    };
+    w.links.set(link.id, link);
+    // The live job fetches every paid link once; that is what lets the refund policy know the payment.
+    if (paid) w.history.push({ tool: TOOLS.razorpayGetLink.id, input: {}, response: { payments: link.paymentIds.map((payment_id) => ({ payment_id })) }, at: now.getTime() });
     const pageId = `mock-page-${inv.id}`;
     w.ledger.set(pageId, {
       pageId,
@@ -87,7 +105,6 @@ function seed(now: Date): MockWorld {
       due: inv.dueOn,
       lastReminder: inv.lastReminderOn,
       paidOn: inv.paidOn,
-      jiraKey: null,
       intentKey: `mock-${inv.id}`,
       url: null,
     });
@@ -152,7 +169,8 @@ export async function mockCall<T>(key: ToolKey, ctx: CallCtx | undefined, summar
   const emit = ctx?.onEvent;
   const ms = fakeMs(def.id);
   emit?.({ type: "tool_call", callId, integration: def.integration, tool: def.id, inputSummary: summary });
-  const blocked = policyInput ? mockPolicyCheck(def.id, policyInput) : null;
+  const blocked = policyInput ? mockPolicyCheck(def.id, policyInput, mockWorld().history) : null;
+  if (policyInput && !blocked) mockWorld().history.push({ tool: def.id, input: policyInput, at: Date.now() });
   let out: Outcome<T>;
   if (blocked) {
     out = failure(blocked, 0);
@@ -166,7 +184,7 @@ export async function mockCall<T>(key: ToolKey, ctx: CallCtx | undefined, summar
   out = { ...out, ms: blocked ? 0 : ms };
   if (!out.ok) {
     const err: ExecError = out.error;
-    if (err.kind === "policy_blocked") emit?.({ type: "policy", callId, decision: "blocked", policyId: err.policyId ?? "unknown", message: err.message });
+    if (err.kind === "policy_blocked") emit?.({ type: "policy", callId, decision: "blocked", policyId: err.policyId ?? "unknown", message: err.message, exitCode: err.exitCode ?? null });
     if (err.kind === "approval_required") {
       // Like the live runtime: the approval desk emits the approval events and the eventual result.
       emit?.({ type: "policy", callId, decision: "approval_required", policyId: err.policyId ?? "unknown", message: err.message });

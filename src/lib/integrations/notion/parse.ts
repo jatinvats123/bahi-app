@@ -21,7 +21,6 @@ export const LEDGER_PROPERTIES = {
   Due: "date",
   "Last reminder": "date",
   "Paid on": "date",
-  "Jira key": "rich_text",
   "Intent key": "rich_text",
 } as const;
 export type LedgerProperty = keyof typeof LEDGER_PROPERTIES;
@@ -33,6 +32,8 @@ const STATUS_COLOR: Record<(typeof NOTION_STATUS)[number], string> = {
   Paid: "green",
   Overdue: "red",
   Cancelled: "brown",
+  "Part paid": "yellow",
+  Disputed: "orange",
   Refunded: "purple",
 };
 
@@ -198,7 +199,6 @@ export function toLedgerRow(page: z.infer<typeof PageRawSchema>): LedgerRow {
     due: date(p.Due),
     lastReminder: date(p["Last reminder"]),
     paidOn: date(p["Paid on"]),
-    jiraKey: text(p["Jira key"]),
     intentKey: text(p["Intent key"]),
     url: page.url ?? null,
     updatedAt: page.last_edited_time ?? null,
@@ -222,7 +222,6 @@ export function toNotionProperties(row: Partial<LedgerRowInput>): Record<string,
   if (row.due !== undefined) out.Due = dt(row.due);
   if (row.lastReminder !== undefined) out["Last reminder"] = dt(row.lastReminder);
   if (row.paidOn !== undefined) out["Paid on"] = dt(row.paidOn);
-  if (row.jiraKey !== undefined) out["Jira key"] = rt(row.jiraKey);
   if (row.intentKey !== undefined) out["Intent key"] = rt(row.intentKey);
   return out;
 }

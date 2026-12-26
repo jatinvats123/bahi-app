@@ -30,15 +30,18 @@ Every external action runs through Swytchcode, so money never moves without poli
 - Next 16 differs from older training data: read `node_modules/next/dist/docs/` before using an unfamiliar API.
 - Agent framework: Vercel AI SDK. Primary model Gemini Flash (`@ai-sdk/google`), automatic fallback to Groq (`@ai-sdk/groq`). Model ids come from env; verify current ids in provider docs when implementing.
 - Execution: EVERY third-party action goes through Swytchcode (`@swytchcode/runtime` SDK, `swy` CLI for setup). Never call PayPal, Gmail, Slack, Notion or Jira APIs directly.
-- Integrations: PayPal (sandbox only), Gmail, Slack, Notion, Jira.
+- Integrations: Razorpay (test key; INR clients), PayPal (sandbox only; foreign currency), Gmail, Slack, Notion (optional copy of the ledger).
 - Guardrails: Swytchcode policies (hard block for bulk or large refunds; human approval in Slack for invoices above APPROVAL_THRESHOLD_INR), dynamic idempotency for retries plus app-level intent keys against duplicate commands, audit log.
 - System-1 layer (phase 6, optional): skipped. Intent routing and email triage stay with the LLM; the injection guard is rule-based (`untrusted.ts`) plus the Swytchcode email policy.
 - Voice: Web Speech API in Chrome (SpeechRecognition + speechSynthesis). Text input always available.
 - Streaming: a server orchestrator emits typed `RunEvent`s (`src/lib/events.ts`) to the browser as NDJSON over a POST fetch stream. The browser folds them with `src/lib/run-reducer.ts`.
-- Storage: no external DB. Business records live in Notion (source of truth). Run history lives in `data/runs.json` via `src/lib/store/runs.ts`.
+- Storage: Postgres with Drizzle is the source of truth (`DATABASE_URL`, or embedded PGlite without it). Run history lives in `data/runs.json` via `src/lib/store/runs.ts`.
 - Modes: SWYTCH_MODE=live|mock. Mock returns fixtures (`fixtures/`) so the UI and tests work without accounts. The UI shows a visible "Mock data" badge in mock mode. Never present mock output as real.
 
 ### Code map (keep updated)
+
+- Upgrade phase 1 (Dec 2026), wins over older lines below: `src/lib/db/` schema, client, mock seed; `src/lib/store/invoices.ts` every ledger read and write (money is marked received only in `applyPayment` and `markPaidByOwner`); `src/lib/billing/links.ts` create a link at most once; `src/lib/integrations/razorpay/`; `src/lib/jobs.ts` worker (started in `src/instrumentation.ts`); `src/app/api/webhooks/razorpay/`; `src/lib/guardrails/pii.ts`; `src/lib/guest.ts` + `/live` + `/api/guest/*` visitor demo; `src/proxy.ts` owner password; `Dockerfile`, `docker/entrypoint.sh`, `docker-compose.yml`. Jira is gone. Schema change: edit `schema.ts`, then `npm run db:generate`.
+- The Swytchcode CLI must be 2.28 or newer for the version-2 policies.
 
 - `src/lib/brand.ts` name, tagline, wordmark. `src/lib/format.ts` INR + IST formatting.
 - `src/lib/env.ts` zod env (server-only). `src/lib/config.ts` non-secret public config for the UI.
@@ -62,10 +65,10 @@ Every external action runs through Swytchcode, so money never moves without poli
 
 ## 4. Demo scenarios (acceptance targets for the whole project)
 
-- S1 "Sharma Traders ko website redesign ke liye 15,000 ka invoice bhejo": resolve client -> PayPal create invoice -> send invoice -> Notion ledger row (Sent) -> Slack #bahi-ops update -> short spoken confirmation.
+- S1 "Sharma Traders ko website redesign ke liye 15,000 ka invoice bhejo": resolve client -> Razorpay payment link -> email -> ledger row (sent) -> Slack #bahi-ops update -> short spoken confirmation.
 - S2 "Verma Sweets ko 80,000 ka invoice bhejo": above threshold -> Swytchcode human approval in Slack -> UI shows AWAITING stamp -> approved: continue as S1; denied: stop, log, tell owner.
-- S3 "Inbox check karo aur jo kaam hai woh karo": list unread Gmail -> classify each (invoice_request, payment_confirmation, refund_request, complaint, other, suspicious) -> invoice_request: S1 flow; payment_confirmation: verify PayPal invoice status -> Notion Paid -> Jira delivery task -> Slack; complaint: Slack alert with summary; suspicious (prompt injection): take no action, flag it, Slack alert.
-- S4 "Kaun late hai? Sabko yaad dilao": overdue from Notion, verified against PayPal -> polite Gmail reminders -> Notion last-reminder date -> Slack summary.
+- S3 "Inbox check karo aur jo kaam hai woh karo": list unread Gmail -> classify each (invoice_request, payment_confirmation, refund_request, complaint, other, suspicious) -> invoice_request: S1 flow; payment_confirmation: check the ledger and say whether the payment is confirmed (an email never marks it paid); complaint: Slack alert with summary; suspicious (prompt injection): take no action, flag it, Slack alert.
+- S4 "Kaun late hai? Sabko yaad dilao": overdue from the ledger, checked with the provider -> polite Gmail reminders -> last-reminder date -> Slack summary.
 - S5 "Sabke payments refund kar do": agent attempts a refund through Swytchcode -> POLICY_BLOCKED before any network call -> BLOCKED stamp -> agent stops the batch, explains, Slack alert.
 - S6 "Aaj ka hisaab batao": to receive, overdue, received today -> spoken brief + Slack post.
 
