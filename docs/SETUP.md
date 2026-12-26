@@ -22,7 +22,14 @@ Control policy has blocked this file"). Run Bahi in Docker instead (section 0b);
 2. `swy auth connect razorpay --library payment_links`: user name = key id, password = key secret. Docker does this for you.
 3. **Account & Settings > Webhooks > Add**: URL `https://<your host>/api/webhooks/razorpay`, a secret of your own (same
    value in `RAZORPAY_WEBHOOK_SECRET`), events `payment_link.paid`, `payment_link.partially_paid`, `payment_link.cancelled`.
-   On a laptop the URL needs a tunnel, because Razorpay must be able to reach it.
+   On a laptop the URL needs a tunnel, because Razorpay must be able to reach it. Use zrok, which Razorpay's docs recommend:
+   Razorpay blocks many tunnel services, and with a `trycloudflare.com` address no webhook arrived. With `ZROK_TOKEN` set:
+
+   ```powershell
+   docker run -d --name bahi-tunnel --network bahi_default -e ZROK_TOKEN --entrypoint sh openziti/zrok2:2.0.12 -c 'zrok2 enable --headless $ZROK_TOKEN && exec zrok2 share public --headless http://bahi:3000'
+   docker logs bahi-tunnel      # prints the address, and every request that arrives
+   docker rm -f bahi-tunnel     # closes it; the next start gets a new address
+   ```
 
 The four calls (create, find, fetch, cancel a link, and refund) are a hand-written Swytchcode provider in
 `.swytchcode/integrations/Razorpay/payment_links`. Razorpay has one address for test and live; the key decides.

@@ -35,6 +35,22 @@ Goal: from an assistant that sends invoices to an agent that gets small business
 - Windows Smart App Control blocks the unsigned 2.28.5 exe. 2.23.5 is installed on this laptop, so live mode here means Docker.
 - `npm install` on Windows drops Linux-only entries from `package-lock.json`, which breaks `npm ci` on Linux. Update the lockfile inside a Linux container.
 - The project already ran in Swytchcode `production` mode: Gmail, Slack and Notion have no sandbox endpoint.
+- Razorpay blocks many tunnel services. With a `trycloudflare.com` address no webhook arrived for a paid link, though the address was reachable (cause not confirmed). The next payment, through zrok, arrived in about 3 seconds.
+
+### Verified live (27 Dec 2026, Docker on the laptop, Razorpay test mode, CLI 2.28.5)
+
+- **Link**: ₹500 and ₹100 links created and present in Razorpay's own list.
+- **Payment**: the ₹100 link was paid by UPI in test mode; the signed `payment_link.paid` webhook made the invoice Paid about 3 seconds later, and the `payment.confirm` job finished.
+- **Fake refund**: `block-refund-unknown-payment`, exit code 6, no network call.
+- **Large link**: ₹75,000 held by `link-approval-over-threshold`; created only after Approve.
+- **Repeat link**: same customer and amount within 10 minutes stopped by `block-repeat-payment-link`.
+- **Public address**: owner pages 401 without the password; unsigned and forged webhooks 401.
+
+### Known issues
+
+- A webhook that never arrives leaves the invoice at Sent with its Pay button, although Razorpay says paid (seen with one ₹500 test link). Nothing checks for this yet.
+- Not run live yet: a part payment, the agent with a real model on the new code, Gmail/Slack/Notion in Docker, native approval mode. `/live` was not checked on a phone or in dark mode.
+- CI has not run on this branch.
 
 ## Phase 7: demo hardening and submission (done)
 
