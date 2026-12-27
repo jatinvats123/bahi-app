@@ -22,3 +22,15 @@ export function table(rows: string[][]): string {
   const widths = rows[0]?.map((_, i) => Math.max(...rows.map((r) => (r[i] ?? "").length))) ?? [];
   return rows.map((r) => r.map((c, i) => c.padEnd(widths[i] ?? 0)).join("  ")).join("\n");
 }
+
+/** Work on the install's first shop from start to end (made when missing). Import after loadLocalEnv(). */
+export async function openFirstShop() {
+  const { getDb } = await import("../../src/lib/db/client");
+  const { createFirstShop } = await import("../../src/lib/db/first-shop");
+  const { FIRST_SHOP, setShopForProcess } = await import("../../src/lib/tenant");
+  const { listClients } = await import("../../src/lib/store/customers");
+  const db = await getDb();
+  await createFirstShop(db);
+  await setShopForProcess(FIRST_SHOP, db);
+  return { db, clients: await listClients(db) };
+}

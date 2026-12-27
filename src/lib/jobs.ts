@@ -6,7 +6,7 @@ import { pollEmailReplies } from "./collect/inbox";
 import { closeDecisions, askOwner, recordAction } from "./collect/books";
 import { sendReminder, type ReminderJob } from "./collect/remind";
 import { planWork } from "./collect/plan";
-import { deliver, StoppedError } from "./collect/send";
+import { deliver, SendError, StoppedError } from "./collect/send";
 import { runWhatsappIn } from "./collect/whatsapp";
 import { sendSummary } from "./collect/summary";
 import { approvals, invoices, jobs, messages, settings } from "./db/schema";
@@ -17,13 +17,15 @@ import { getApprovalStore } from "./guardrails/approvals";
 import { getIntegrations } from "./integrations";
 import type { CreateLinkInput, Integrations } from "./integrations/types";
 import { copyToNotion } from "./notion-copy";
-import { asTenant } from "./tenant";
-import { getInvoice, getInvoiceRow, updateInvoice, type Workspace } from "./store/invoices";
+import { isConnected } from "./store/connections";
+import { allShopIds } from "./store/shops";
+import { asTenant, GUEST_SHOP, tenantId } from "./tenant";
+import { getInvoice, getInvoiceRow, updateInvoice } from "./store/invoices";
 
 /**
  * Work that must happen even if a run or the browser is gone. Rows in `jobs`, picked up one at a
  * time (SKIP LOCKED, so several servers can share the table). A failure is retried 3 times with
- * backoff, then shown to the owner. A tenant whose emergency stop is on keeps its jobs queued.
+ * backoff, then shown to the owner; a missing connection is shown at once. A shop whose emergency stop is on keeps its jobs queued. Each job runs for the shop in its row (asTenant).
  */
 
 const RETRIES = 3;
@@ -54,11 +56,11 @@ async function runJob(db: Db, io: Integrations, kind: string, key: string, paylo
       return DONE;
     case "whatsapp.fallback": {
       // WhatsApp took the message and later said it was not delivered: send the same text by email.
-      const [m] = await db.select().from(messages).where(eq(messages.id, (payload as { messageId: string }).messageId));
+      const [m] = await db.select().from(messages).where(and(eq(messages.id, (payload as { messageId: string }).messageId), eq(messages.workspace, tenantId())));
       const inv = m?.invoiceId ? await getInvoice(db, m.invoiceId, now) : null;
       if (!m || !inv || inv.status === "paid" || inv.status === "disputed" || inv.status === "cancelled") return DONE;
-      await deliver(db, io, { key, workspace: m.workspace as Workspace, customerId: inv.clientId, invoiceId: inv.id, kind: m.kind ?? "manual", phone: null, email: inv.clientEmail, subject: `${inv.description} (${inv.id})`, text: m.body, template: null }, now);
-      await recordAction(db, { workspace: m.workspace as Workspace, customerId: inv.clientId, invoiceId: inv.id }, { what: `Reminder email se bheja: ${inv.clientName}`, trigger: "WhatsApp par message nahi pahuncha", rule: "WhatsApp na chale to email", result: "Email bheja" });
+      await deliver(db, io, { key, customerId: inv.clientId, invoiceId: inv.id, kind: m.kind ?? "manual", phone: null, email: inv.clientEmail, subject: `${inv.description} (${inv.id})`, text: m.body, template: null }, now);
+      await recordAction(db, { customerId: inv.clientId, invoiceId: inv.id }, { what: `Reminder email se bheja: ${inv.clientName}`, trigger: "WhatsApp par message nahi pahuncha", rule: "WhatsApp na chale to email", result: "Email bheja" });
       return DONE;
     }
     case "summary.send":
@@ -68,17 +70,17 @@ async function runJob(db: Db, io: Integrations, kind: string, key: string, paylo
       // Fetching the link through Swytchcode teaches the refund policy (returned_by) this payment id.
       const p = payload as { invoiceId: string; linkId: string; paymentId: string; amountPaise: number };
       const link = await io.razorpay.getLink(p.linkId);
-      if (!link.ok) throw new Error(link.error.message);
+      if (!link.ok) throw new SendError(link.error);
       const row = await getInvoiceRow(db, p.invoiceId);
       const inv = await getInvoice(db, p.invoiceId);
       if (row && inv?.status === "paid" && row.status === "paid") {
         await updateInvoice(db, p.invoiceId, { pauseReason: null, promisedOn: null, plan: null });
         await closeDecisions(db, { invoiceId: p.invoiceId }, "paid");
       }
-      if (!row || !inv || row.workspace === "guest") return DONE;
+      if (!row || !inv || tenantId() === GUEST_SHOP) return DONE;
       const copy = await copyToNotion(io, inv);
-      const slack = await io.slack.postOps(`Payment aaya: ${inv.clientName} ${formatINR(p.amountPaise / 100)} (${inv.id}). ${inv.status === "paid" ? "Poora paid." : `Baaki ${formatINR(inv.amountInr - inv.paidInr)}.`}`);
-      if (copy || !slack.ok) console.warn("[jobs] payment recorded, but not everyone was told:", copy, slack.ok ? "" : slack.error.message);
+      const slack = !(await isConnected("slack", db)) ? null : await io.slack.postOps(`Payment aaya: ${inv.clientName} ${formatINR(p.amountPaise / 100)} (${inv.id}). ${inv.status === "paid" ? "Poora paid." : `Baaki ${formatINR(inv.amountInr - inv.paidInr)}.`}`);
+      if (copy || slack?.ok === false) console.warn("[jobs] payment recorded, but not everyone was told:", copy, slack?.ok === false ? slack.error.message : "");
       return DONE;
     }
     case "link.ensure": {
@@ -87,7 +89,7 @@ async function runJob(db: Db, io: Integrations, kind: string, key: string, paylo
       if (!row || row.providerId || row.status !== "draft") return DONE;
       const r = await ensureLink(io.razorpay, input, {}, { mayExist: true });
       if (r.state === "unknown") return { done: false, at: new Date(Date.now() + LINK_RETRY_MS) };
-      if (r.state !== "ready") throw new Error(r.error.message);
+      if (r.state !== "ready") throw new SendError(r.error);
       // Left as a draft on purpose: the client has not been sent the link yet.
       await updateInvoice(db, invoiceId, { providerId: r.link.id, payUrl: r.link.url });
       return DONE;
@@ -102,7 +104,7 @@ async function runJob(db: Db, io: Integrations, kind: string, key: string, paylo
       if (found) {
         if (row.provider === "paypal") {
           const sent = await io.paypal.sendInvoice(found.id);
-          if (!sent.ok) throw new Error(sent.error.message);
+          if (!sent.ok) throw new SendError(sent.error);
         }
         await updateInvoice(db, invoiceId, { providerId: found.id, payUrl: found.url, status: "sent" });
         await store.decide(approvalId, "approved", "Swytchcode");
@@ -128,28 +130,31 @@ async function runJob(db: Db, io: Integrations, kind: string, key: string, paylo
 export async function findByReference(io: Integrations, provider: "razorpay" | "paypal", referenceId: string): Promise<{ id: string; url: string | null } | null> {
   if (provider === "razorpay") {
     const r = await io.razorpay.findLink(referenceId);
-    if (!r.ok) throw new Error(r.error.message);
+    if (!r.ok) throw new SendError(r.error);
     return r.value ? { id: r.value.id, url: r.value.url } : null;
   }
   const r = await io.paypal.listInvoices({ pageSize: 100 });
-  if (!r.ok) throw new Error(r.error.message);
+  if (!r.ok) throw new SendError(r.error);
   const hit = r.value.invoices.find((i) => i.reference === referenceId);
   return hit ? { id: hit.id, url: hit.payUrl } : null;
 }
 
-/** An approval that ran out while its run was gone (restart, crash) must not leave the invoice waiting. */
+/** For every shop: an approval that ran out while its run was gone (restart, crash) must not leave the invoice waiting. */
 async function sweepExpired(db: Db): Promise<void> {
-  await getApprovalStore().list();
+  await getApprovalStore().expireOverdue();
   const gone = await db.select({ record: approvals.record }).from(approvals).where(and(eq(approvals.status, "expired"), lt(approvals.expiresAt, sql`now() - interval '1 minute'`), sql`${approvals.expiresAt} > now() - interval '1 day'`));
   const ids = gone.flatMap((g) => (g.record as { via?: string; invoiceId?: string }).via === "bahi" ? ((g.record as { invoiceId?: string }).invoiceId ?? []) : []);
   if (ids.length) await db.update(invoices).set({ status: "cancelled" }).where(and(inArray(invoices.id, ids), eq(invoices.status, "awaiting_approval")));
 }
 
-/** Run every due job. Returns how many ran. `now` is only for tests. */
-export async function runDueJobs(db: Db, io: Integrations, now?: Date): Promise<number> {
+/** Run every due job. Returns how many ran. `io` and `now` are only for tests. */
+export async function runDueJobs(db: Db, io?: Integrations, now?: Date): Promise<number> {
   const clock = () => now ?? new Date();
   await sweepExpired(db);
-  await asTenant({ workspace: "owner", db }, () => planWork(db, "owner", clock()));
+  for (const id of await allShopIds(db)) {
+    // One shop's trouble must not hold up the others.
+    await asTenant(id, () => planWork(db, clock()), db).catch((e: unknown) => console.error(`[jobs] planning for ${id} failed`, e));
+  }
   let ran = 0;
   for (; ran < 50; ran++) {
     // Taking a job pushes run_at forward, so a crash mid-job means a retry, not a lost job.
@@ -161,7 +166,7 @@ export async function runDueJobs(db: Db, io: Integrations, now?: Date): Promise<
       .returning();
     if (!job) break;
     try {
-      const next = await asTenant({ workspace: job.workspace as Workspace, db }, () => runJob(db, io, job.kind, job.key, job.payload, clock()));
+      const next = await asTenant(job.workspace, () => runJob(db, io ?? getIntegrations(), job.kind, job.key, job.payload, clock()), db);
       await db.update(jobs).set(next.done ? { status: "done", lastError: null } : { runAt: next.at, attempts: 0 }).where(eq(jobs.id, job.id));
     } catch (e) {
       if (e instanceof StoppedError) {
@@ -171,12 +176,16 @@ export async function runDueJobs(db: Db, io: Integrations, now?: Date): Promise<
       }
       const message = e instanceof Error ? e.message : String(e);
       console.error(`[jobs] ${job.kind} ${job.key} failed (try ${job.attempts})`, message);
-      const failed = job.attempts > RETRIES;
+      // Without the account every retry fails the same way, so the owner hears about it now.
+      const unconnected = e instanceof SendError && e.error.kind === "not_connected";
+      const failed = unconnected || job.attempts > RETRIES;
       await db.update(jobs).set({ status: failed ? "failed" : "queued", lastError: message.slice(0, 500), runAt: new Date(Date.now() + 15_000 * 2 ** job.attempts) }).where(eq(jobs.id, job.id));
       if (failed) {
         const p = job.payload as { invoiceId?: string };
-        const bill = p.invoiceId ? await getInvoice(db, p.invoiceId, clock()) : null;
-        await askOwner(db, { workspace: job.workspace, kind: "failed_job", key: `job:${job.id}`, customerId: bill?.clientId, invoiceId: bill?.id, title: `${JOB_NAME[job.kind] ?? "Kaam"} nahi hua${bill ? `: ${bill.clientName}, ${bill.id}` : ""}`, detail: `${RETRIES} baar dobara koshish ki. ${message.slice(0, 200)}`, payload: { jobId: job.id } });
+        await asTenant(job.workspace, async () => {
+          const bill = p.invoiceId ? await getInvoice(db, p.invoiceId, clock()) : null;
+          await askOwner(db, { kind: "failed_job", key: `job:${job.id}`, customerId: bill?.clientId, invoiceId: bill?.id, title: `${JOB_NAME[job.kind] ?? "Kaam"} nahi hua${bill ? `: ${bill.clientName}, ${bill.id}` : ""}`, detail: unconnected ? "Ye account connect nahi hai. Settings mein connect karein, phir haan karein." : `${RETRIES} baar dobara koshish ki. ${message.slice(0, 200)}`, payload: { jobId: job.id, ...(unconnected ? { connect: true } : {}) } });
+        }, db);
       }
     }
   }
@@ -191,7 +200,7 @@ let running: Promise<unknown> | null = null;
 export function runJobsSoon(): void {
   if (getEnv().DEMO_PUBLIC) return;
   running ??= getDb()
-    .then((db) => runDueJobs(db, getIntegrations()))
+    .then((db) => runDueJobs(db))
     .catch((e: unknown) => console.error("[jobs] worker failed", e))
     .finally(() => (running = null));
 }

@@ -14,6 +14,8 @@ export const EXEC_ERROR_KINDS = [
   "policy_blocked",
   "approval_required",
   "approval_denied",
+  /** This shop has not connected the provider. Show a connect button, never retry. */
+  "not_connected",
   "auth",
   "not_found",
   "provider",
@@ -56,7 +58,7 @@ export type ClassifiedError = z.infer<typeof ClassifiedErrorSchema>;
 
 /**
  * stderr mixes progress lines, timestamped log lines and the classified JSON, so
- * JSON.parse(stderr) (what @swytchcode/runtime does) fails. Scan line by line and
+ * JSON.parse(stderr) fails. Scan line by line and
  * keep the last line that parses as a classified error.
  */
 export function parseClassifiedError(stderr: string): ClassifiedError | null {
@@ -76,21 +78,6 @@ export function parseClassifiedError(stderr: string): ClassifiedError | null {
 
 /** How a Swytchcode call ended, straight from the CLI's exit code. "waiting" (7) is not a failure. */
 export type ExecStatus = "done" | "auth" | "blocked" | "waiting" | "failed";
-
-export function statusFromExitCode(code: number | null | undefined): ExecStatus {
-  switch (code) {
-    case 0:
-      return "done";
-    case 3:
-      return "auth";
-    case 6:
-      return "blocked";
-    case 7:
-      return "waiting";
-    default:
-      return "failed";
-  }
-}
 
 /** Exit codes documented for 2.28 (docs.swytchcode.com/cli/exec) and confirmed with the real CLI. */
 export function kindFromExitCode(code: number | null | undefined): ExecErrorKind {
@@ -116,10 +103,13 @@ export function kindFromExitCode(code: number | null | undefined): ExecErrorKind
 export function statusFromError(e: Pick<ExecError, "kind">): ExecStatus {
   if (e.kind === "approval_required") return "waiting";
   if (e.kind === "policy_blocked" || e.kind === "approval_denied") return "blocked";
-  return e.kind === "auth" ? "auth" : "failed";
+  return e.kind === "auth" || e.kind === "not_connected" ? "auth" : "failed";
 }
 
 const CATEGORY_KIND: Record<string, ExecErrorKind> = {
+  tenant_not_connected: "not_connected",
+  setup_required: "auth",
+  plan_limit: "auth",
   not_found: "not_found",
   auth: "auth",
   authentication: "auth",
@@ -252,33 +242,16 @@ export function classifyCliFailure(f: CliFailure): ExecError {
   return applyTextHints({ kind, message: tailMessage(f.stderr) || `Swytchcode exited with code ${String(f.exitCode)}`, exitCode: f.exitCode }, text);
 }
 
-/**
- * Normalize an error thrown by @swytchcode/runtime's exec(). Its SwytchcodeError puts
- * the exit code in `cause` (a number) for non-zero exits, the spawn error object for
- * spawn failures, and the parsed classified JSON (when stderr was pure JSON) in `details`.
- * Its message is either the classified error text or the whole stderr.
- */
-export function normalizeSdkError(e: unknown): ExecError {
-  if (!(e instanceof Error)) return { kind: "unknown", message: String(e) };
-  const cause = (e as { cause?: unknown }).cause;
-  const details = (e as { details?: { category?: string; retryable?: boolean } }).details;
-  if (/timed out after/.test(e.message)) {
-    return { kind: "timeout", message: e.message, retryable: true };
-  }
-  if (cause && typeof cause === "object" && "code" in cause && typeof (cause as { code: unknown }).code === "string") {
-    return classifyCliFailure({ exitCode: null, stdout: "", stderr: "", spawnErrorCode: (cause as { code: string }).code });
-  }
-  const exitCode = typeof cause === "number" ? cause : null;
-  const stderrLike = details?.category ? JSON.stringify({ error: e.message, category: details.category, retryable: details.retryable }) : e.message;
-  const err = classifyCliFailure({ exitCode, stdout: "", stderr: stderrLike });
-  if (err.kind === "unknown" && /Invalid JSON output/.test(e.message)) err.kind = "provider";
-  return err;
-}
+/** The Swytchcode plan allows only so many shops with connected accounts. */
+export const PLAN_FULL = "Is Bahi par connected dukaanon ki seema poori ho gayi hai. Naya account abhi nahi jud sakta. Bahi chalane wale se Swytchcode plan badhane ko kahein.";
 
 /** Short Hinglish/English line for the owner. Technical detail stays in `message`. */
 export function ownerMessage(err: ExecError, integrationLabel: string): string {
   switch (err.kind) {
+    case "not_connected":
+      return `${integrationLabel} abhi connect nahi hai.`;
     case "auth":
+      if (err.category === "plan_limit") return PLAN_FULL;
       if (err.category === "login_required") return "Swytchcode login khatam ho gaya. Terminal mein swy login chalayein, phir dobara bolein.";
       return `${integrationLabel} se connection toot gaya hai. Settings mein reconnect karein.`;
     case "policy_blocked":

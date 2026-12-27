@@ -7,6 +7,7 @@ import { createPaypalLive } from "./paypal/live";
 import { createRazorpayLive } from "./razorpay/live";
 import { createSlackLive } from "./slack/live";
 import { createWhatsappLive } from "./twilio/live";
+import { tenantId } from "../tenant";
 import type { Integrations } from "./types";
 
 /**
@@ -21,11 +22,19 @@ export function createIntegrations(mode: "live" | "mock"): Integrations {
   return { mode, razorpay: createRazorpayMock(), paypal: createPaypalMock(), gmail: createGmailMock(), slack: createSlackMock(), whatsapp: createWhatsappMock(), notion: createNotionMock() };
 }
 
-let current: Integrations | undefined;
+/** One set per shop: adapters remember label, channel and ledger ids, which belong to that shop's accounts. */
+const sets = new Map<string, Integrations>();
 
 export function getIntegrations(): Integrations {
-  current ??= createIntegrations(getEnv().SWYTCH_MODE);
-  return current;
+  const id = tenantId();
+  const set = sets.get(id) ?? createIntegrations(getEnv().SWYTCH_MODE);
+  sets.set(id, set);
+  return set;
+}
+
+/** After a shop connects another account: ids remembered from the old one are wrong. */
+export function forgetIntegrations(): void {
+  sets.delete(tenantId());
 }
 
 export type * from "./types";

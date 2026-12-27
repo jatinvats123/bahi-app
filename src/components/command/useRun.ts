@@ -4,6 +4,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { parseRunEventLine, type RunEvent } from "@/lib/events";
 import { initialRunState, runReducer } from "@/lib/run-reducer";
 import type { ScenarioId } from "@/lib/scenarios";
+import { useT } from "@/lib/i18n/client";
 
 /**
  * Starts a run with POST /api/runs and folds the NDJSON event stream into a RunView
@@ -43,6 +44,7 @@ async function readNdjson(body: ReadableStream<BufferSource>, onEvents: (events:
 }
 
 export function useRun(opts: { onFinished?: () => void } = {}) {
+  const t = useT();
   const [run, dispatch] = useReducer(runReducer, initialRunState);
   const [phase, setPhase] = useState<RunPhase>("idle");
   const [problem, setProblem] = useState<string | null>(null);
@@ -96,7 +98,7 @@ export function useRun(opts: { onFinished?: () => void } = {}) {
         });
         if (!res.ok || !res.body) {
           const body = (await res.json().catch(() => null)) as { error?: string } | null;
-          setProblem(body?.error ?? `Server ne mana kiya (${res.status}).`);
+          setProblem(body?.error ?? t("Server ne mana kiya ({status}).", { status: res.status }));
           setPhase("error");
           return;
         }
@@ -116,7 +118,7 @@ export function useRun(opts: { onFinished?: () => void } = {}) {
             if (controller.current === ctl) setPhase("done");
           } else {
             console.error("[run] stream failed", err);
-            setProblem("Server se connection toot gaya. Activity page par dekho kya hua, phir dobara bhejo.");
+            setProblem(t("Server se connection toot gaya. Activity page par dekho kya hua, phir dobara bhejo."));
             setPhase("error");
           }
         }
@@ -124,7 +126,7 @@ export function useRun(opts: { onFinished?: () => void } = {}) {
         if (controller.current === ctl) onFinished.current?.();
       }
     },
-    [onEvents, tail],
+    [onEvents, tail, t],
   );
 
   // After a reload: reattach to this tab's last run if the server still has it live.

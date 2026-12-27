@@ -11,6 +11,7 @@ import { mockWorld, resetMockWorld } from "../integrations/mock/world";
 import { ClientSchema } from "../ledger";
 import { getInvoice, listInvoices, reserveInvoice } from "../store/invoices";
 import { createAgentTools, createRunState, invoiceIntentKey, type AgentToolContext } from "./tools";
+import { FIRST_SHOP, setShopForProcess } from "../tenant";
 
 const NOW = new Date("2026-09-25T06:00:00Z");
 const clients = clientsJson.map((c) => ClientSchema.parse(c));
@@ -24,6 +25,7 @@ function setup(command: string) {
     db,
     emit: (e) => events.push(e),
     command,
+    by: "owner",
     clients,
     config: { businessName: "DukaanSetu", approvalThresholdInr: 50_000, opsChannel: "bahi-ops", approvalsChannel: "approvals" },
     now: () => NOW,
@@ -43,6 +45,7 @@ beforeEach(async () => {
   resetMockWorld(NOW);
   db ??= await openEmbedded();
   await reseedFixtures(db, NOW);
+  await setShopForProcess(FIRST_SHOP, db);
 }, 30_000);
 
 describe("tool schemas", () => {

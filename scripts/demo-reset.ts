@@ -11,7 +11,7 @@
  * Story: Gupta 24,000 paid today, Sharma 6,000 due in 9 days, Sharma 18,500 late, Verma 32,000 late.
  */
 import { and, eq, inArray, like } from "drizzle-orm";
-import { flag, loadLocalEnv, table } from "./lib/env";
+import { flag, loadLocalEnv, openFirstShop, table } from "./lib/env";
 
 loadLocalEnv();
 
@@ -29,22 +29,16 @@ async function main() {
   const env = getEnv();
   const dry = flag("dry");
   if (env.SWYTCH_MODE === "mock") {
-    if (dry) return console.log("Mock mode: would ask the running server to reload the fixtures.");
-    const auth = env.OWNER_PASSWORD ? { authorization: `Basic ${Buffer.from(`owner:${env.OWNER_PASSWORD}`).toString("base64")}` } : undefined;
-    const res = await fetch(`${env.BAHI_PUBLIC_URL.replace(/\/$/, "")}/api/demo/reset`, { method: "POST", headers: auth });
-    console.log(await res.text());
-    process.exitCode = res.ok ? 0 : 1;
+    console.log("Mock mode keeps its sample shop in the running server. Reset it there: Ctrl+Shift+D, then Reset demo data.");
     return;
   }
 
-  const { getDb } = await import("../src/lib/db/client");
   const { invoices, payments } = await import("../src/lib/db/schema");
-  const { getClientDirectory } = await import("../src/lib/clients");
   const { getIntegrations } = await import("../src/lib/integrations");
   const { ensureLink } = await import("../src/lib/billing/links");
   const { markPaidByOwner, reserveInvoice, updateInvoice } = await import("../src/lib/store/invoices");
   const { writeInboxCursor } = await import("../src/lib/integrations/gmail/cursor");
-  const db = await getDb();
+  const { db, clients } = await openFirstShop();
   const io = getIntegrations();
 
   const old = await db.select({ id: invoices.id, link: invoices.providerId, paid: invoices.paidPaise }).from(invoices).where(and(eq(invoices.workspace, "owner"), like(invoices.intentKey, "seed-%")));
@@ -61,7 +55,7 @@ async function main() {
   const day = (n: number) => istDateKey(new Date(now + n * DAY));
   const rows: string[][] = [["invoice", "client", "amount", "status", "link"]];
   for (const [i, s] of STORY.entries()) {
-    const client = getClientDirectory().find((c) => c.id === s.client);
+    const client = clients.find((c) => c.id === s.client);
     if (!client) throw new Error(`client ${s.client} is missing`);
     const { row } = await reserveInvoice(db, { client, description: s.work, amountInr: s.inr, issuedOn: day(s.issued), dueOn: day(s.due), intentKey: `seed-${now.toString(36)}-${i}` });
     let link = "none (paid in cash)";

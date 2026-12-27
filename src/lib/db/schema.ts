@@ -1,4 +1,4 @@
-import { bigint, boolean, date, index, integer, jsonb, pgEnum, pgTable, real, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { bigint, boolean, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, real, serial, text, timestamp } from "drizzle-orm/pg-core";
 
 /**
  * Bahi's books. This database is the source of truth; Notion is an optional copy.
@@ -13,18 +13,26 @@ const at = (name: string) => timestamp(name, { withTimezone: true, mode: "date" 
 
 export const customers = pgTable("customers", {
   id: text("id").primaryKey(),
+  workspace: text("workspace").notNull(),
   name: text("name").notNull(),
   contact: text("contact").notNull().default(""),
   email: text("email").notNull().default(""),
-  currency: text("currency").notNull().default("INR"),
+  /** WhatsApp number with country code. */
+  phone: text("phone"),
+  city: text("city").notNull().default(""),
+  /** How the owner says the name ("Sharma ji"). */
+  aliases: jsonb("aliases").$type<string[]>().notNull().default([]),
+  /** PayPal account that receives the invoice, when it is not `email`. */
+  paypalEmail: text("paypal_email"),
+  currency: text("currency", { enum: ["INR", "USD"] }).notNull().default("INR"),
   /** The language of the customer's last reply; reminders follow it. */
   language: text("language", { enum: ["hinglish", "english", "hindi"] }).notNull().default("hinglish"),
   /** Set when a dispute or an angry reply stops every automatic message to this customer. */
   pauseReason: text("pause_reason", { enum: ["dispute", "angry"] }),
   createdAt: at("created_at").notNull().defaultNow(),
-});
+}, (t) => [index("customers_workspace_idx").on(t.workspace, t.name)]);
 
-/** One row per tenant. `stopped` is the emergency stop: checked before every external call. */
+/** One row per shop. `stopped` is the emergency stop: checked before every external call. */
 export const settings = pgTable("settings", {
   workspace: text("workspace").primaryKey(),
   stopped: boolean("stopped").notNull().default(false),
@@ -36,14 +44,125 @@ export const settings = pgTable("settings", {
   msmeConfirmedAt: at("msme_confirmed_at"),
   /** The bank rate the owner confirmed, as "2026-12-04:6.25". A new rate needs a new yes. */
   bankRateConfirmed: text("bank_rate_confirmed"),
+  /** The shop's own limits; null = the install's default. Never above LIMITS in src/lib/limits.ts. */
+  approvalInr: integer("approval_inr"),
+  refundInr: integer("refund_inr"),
+  /** The owner agreed that corrected replies, with names, numbers and amounts replaced, may train the reply model. */
+  trainingConsentAt: at("training_consent_at"),
+});
+
+/** A business. Its id is the tenant id everywhere: in every row, on every Swytchcode call, in every policy. */
+export const shops = pgTable("shops", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email"),
+  phone: text("phone"),
+  city: text("city").notNull().default(""),
+  gstin: text("gstin"),
+  /** Slack channel for updates and alerts, and the one for approvals. */
+  slackOps: text("slack_ops").notNull().default("bahi-ops"),
+  slackApprovals: text("slack_approvals").notNull().default("approvals"),
+  /** Checks this shop's Razorpay webhooks. Encrypted with the app secret. */
+  webhookSecret: text("webhook_secret"),
+  /** 1 to 4 while the shop is being set up, then null. */
+  onboardingStep: integer("onboarding_step"),
+  createdAt: at("created_at").notNull().defaultNow(),
+});
+
+/** Who works where. One person belongs to one shop. */
+export const members = pgTable(
+  "members",
+  {
+    userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+    shopId: text("shop_id").notNull().references(() => shops.id),
+    role: text("role", { enum: ["owner", "staff"] }).notNull(),
+    createdAt: at("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("members_shop_idx").on(t.shopId)],
+);
+
+/** A one-time link that lets someone join a shop as staff. Only its hash is stored. */
+export const invites = pgTable("invites", {
+  tokenHash: text("token_hash").primaryKey(),
+  shopId: text("shop_id").notNull().references(() => shops.id),
+  expiresAt: at("expires_at").notNull(),
+  usedAt: at("used_at"),
+});
+
+/** What the shop has connected, for quick reads. Swytchcode holds the account itself and has the last word. */
+export const connections = pgTable(
+  "connections",
+  {
+    workspace: text("workspace").notNull(),
+    provider: text("provider").notNull(),
+    status: text("status", { enum: ["pending", "connected"] }).notNull(),
+    updatedAt: at("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.workspace, t.provider] })],
+);
+
+/** Run history (a RunRecord each, src/lib/run-record.ts). */
+export const runs = pgTable(
+  "runs",
+  {
+    id: text("id").primaryKey(),
+    workspace: text("workspace").notNull(),
+    startedAt: at("started_at").notNull(),
+    record: jsonb("record").notNull(),
+  },
+  (t) => [index("runs_workspace_idx").on(t.workspace, t.startedAt)],
+);
+
+// Better Auth's own tables (names and fields are fixed by the library).
+export const user = pgTable("user", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  image: text("image"),
+  createdAt: at("created_at").notNull().defaultNow(),
+  updatedAt: at("updated_at").notNull().defaultNow(),
+});
+export const session = pgTable("session", {
+  id: text("id").primaryKey(),
+  expiresAt: at("expires_at").notNull(),
+  token: text("token").notNull().unique(),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  createdAt: at("created_at").notNull().defaultNow(),
+  updatedAt: at("updated_at").notNull().defaultNow(),
+});
+export const account = pgTable("account", {
+  id: text("id").primaryKey(),
+  accountId: text("account_id").notNull(),
+  providerId: text("provider_id").notNull(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  accessToken: text("access_token"),
+  refreshToken: text("refresh_token"),
+  idToken: text("id_token"),
+  accessTokenExpiresAt: at("access_token_expires_at"),
+  refreshTokenExpiresAt: at("refresh_token_expires_at"),
+  scope: text("scope"),
+  password: text("password"),
+  createdAt: at("created_at").notNull().defaultNow(),
+  updatedAt: at("updated_at").notNull().defaultNow(),
+});
+export const verification = pgTable("verification", {
+  id: text("id").primaryKey(),
+  identifier: text("identifier").notNull(),
+  value: text("value").notNull(),
+  expiresAt: at("expires_at").notNull(),
+  createdAt: at("created_at").notNull().defaultNow(),
+  updatedAt: at("updated_at").notNull().defaultNow(),
 });
 
 export const invoices = pgTable(
   "invoices",
   {
     id: text("id").primaryKey(),
-    /** "owner" or "guest": the live demo never shares rows with the real books. */
-    workspace: text("workspace").notNull().default("owner"),
+    /** The shop these rows belong to. No default anywhere: a write without a shop must not compile. */
+    workspace: text("workspace").notNull(),
     customerId: text("customer_id").notNull().references(() => customers.id),
     description: text("description").notNull(),
     amountPaise: bigint("amount_paise", { mode: "number" }).notNull(),
@@ -114,7 +233,7 @@ export const approvals = pgTable(
   "approvals",
   {
     id: text("id").primaryKey(),
-    workspace: text("workspace").notNull().default("owner"),
+    workspace: text("workspace").notNull(),
     status: text("status", { enum: ["pending", "approved", "denied", "expired"] }).notNull(),
     createdAt: at("created_at").notNull(),
     expiresAt: at("expires_at").notNull(),
@@ -128,7 +247,7 @@ export const jobs = pgTable(
   "jobs",
   {
     id: serial("id").primaryKey(),
-    workspace: text("workspace").notNull().default("owner"),
+    workspace: text("workspace").notNull(),
     kind: text("kind").notNull(),
     /** One open job per thing to do. */
     key: text("key").notNull().unique(),
@@ -146,7 +265,7 @@ export const messages = pgTable(
   "messages",
   {
     id: text("id").primaryKey(),
-    workspace: text("workspace").notNull().default("owner"),
+    workspace: text("workspace").notNull(),
     direction: text("direction", { enum: ["in", "out"] }).notNull(),
     channel: text("channel", { enum: ["whatsapp", "email"] }).notNull(),
     customerId: text("customer_id"),
@@ -170,7 +289,7 @@ export const messages = pgTable(
 export const replies = pgTable("replies", {
   /** The incoming message's id. */
   id: text("id").primaryKey(),
-  workspace: text("workspace").notNull().default("owner"),
+  workspace: text("workspace").notNull(),
   customerId: text("customer_id").notNull(),
   invoiceId: text("invoice_id"),
   text: text("text").notNull(),
@@ -192,7 +311,7 @@ export const decisions = pgTable(
   "decisions",
   {
     id: text("id").primaryKey(),
-    workspace: text("workspace").notNull().default("owner"),
+    workspace: text("workspace").notNull(),
     kind: text("kind", { enum: ["unclear_reply", "confirm_payment", "part_plan", "send_final", "send_notice", "dispute", "angry", "draft_invoice", "failed_job"] }).notNull(),
     /** One open question per thing. */
     key: text("key").notNull().unique(),
@@ -215,7 +334,7 @@ export const actions = pgTable(
   "actions",
   {
     id: serial("id").primaryKey(),
-    workspace: text("workspace").notNull().default("owner"),
+    workspace: text("workspace").notNull(),
     at: at("at").notNull().defaultNow(),
     customerId: text("customer_id"),
     invoiceId: text("invoice_id"),
@@ -227,6 +346,7 @@ export const actions = pgTable(
   (t) => [index("actions_at_idx").on(t.workspace, t.at)],
 );
 
+export type ShopRow = typeof shops.$inferSelect;
 export type SettingsRow = typeof settings.$inferSelect;
 export type MessageRow = typeof messages.$inferSelect;
 export type ReplyRow = typeof replies.$inferSelect;

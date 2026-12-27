@@ -9,7 +9,9 @@ import type { InvoiceStatus } from "../../ledger";
 import type { CallInput, PastCall } from "../../guardrails/policies";
 import { stopProblem } from "../../guardrails/stop";
 import { failure, type Outcome } from "../result";
-import { mockPoliciesFor, mockPolicyCheck } from "./policy";
+import { isConnected } from "../../store/connections";
+import { FIRST_SHOP, tenantId } from "../../tenant";
+import { mockPolicies, mockPolicyCheck } from "./policy";
 import { NOTION_STATUS_FROM_APP, type CallCtx, type EmailMessage, type LedgerRow, type PaymentLink, type PaypalInvoice, type SlackPost } from "../types";
 
 /**
@@ -60,9 +62,13 @@ export interface MockWorld {
   seq: number;
 }
 
+function empty(): MockWorld {
+  return { invoices: new Map(), ledger: new Map(), inbox: new Map(), sent: [], whatsapp: [], slack: [], links: new Map(), history: [], seq: 100 };
+}
+
 function seed(now: Date): MockWorld {
   const clients = new Map(getClients().map((c) => [c.id, c]));
-  const w: MockWorld = { invoices: new Map(), ledger: new Map(), inbox: new Map(), sent: [], whatsapp: [], slack: [], links: new Map(), history: [], seq: 100 };
+  const w = empty();
   for (const inv of getInvoices(now)) {
     const client = clients.get(inv.clientId);
     w.invoices.set(inv.id, {
@@ -131,22 +137,27 @@ function seed(now: Date): MockWorld {
   return w;
 }
 
-let world: MockWorld | undefined;
+/** Each shop has its own accounts, so its own world. Only the sample shop starts with data. */
+const worlds = new Map<string, MockWorld>();
 
 export function mockWorld(): MockWorld {
-  world ??= seed(new Date());
-  return world;
+  const id = tenantId();
+  const w = worlds.get(id) ?? (id === FIRST_SHOP ? seed(new Date()) : empty());
+  worlds.set(id, w);
+  return w;
 }
 
 export function resetMockWorld(now: Date = new Date()): MockWorld {
-  world = seed(now);
-  return world;
+  const w = seed(now);
+  worlds.set(FIRST_SHOP, w);
+  return w;
 }
 
 export function nextId(prefix: string): string {
   const w = mockWorld();
   w.seq += 1;
-  return `${prefix}${w.seq}`;
+  // Ids stay unique across shops, as real provider ids are.
+  return `${prefix}${tenantId() === FIRST_SHOP ? "" : `${tenantId().slice(-6)}_`}${w.seq}`;
 }
 
 /** Stable fake latency per tool so mock timelines look plausible and tests stay deterministic. */
@@ -171,7 +182,9 @@ export async function mockCall<T>(key: ToolKey, ctx: CallCtx | undefined, summar
   const emit = ctx?.onEvent;
   const ms = fakeMs(def.id);
   emit?.({ type: "tool_call", callId, integration: def.integration, tool: def.id, inputSummary: summary });
-  const blocked = (await stopProblem(def)) ?? (policyInput ? mockPolicyCheck(def.id, policyInput, mockWorld().history) : null);
+  const policies = policyInput ? await mockPolicies() : [];
+  const missing: ExecError | null = (await isConnected(def.integration)) ? null : { kind: "not_connected", category: "tenant_not_connected", message: `${INTEGRATION_LABEL[def.integration]} is not connected for this shop (mock)`, retryable: false };
+  const blocked = (await stopProblem(def)) ?? missing ?? (policyInput ? mockPolicyCheck(policies, def.id, policyInput, mockWorld().history) : null);
   if (policyInput && !blocked) mockWorld().history.push({ tool: def.id, input: policyInput, at: Date.now() });
   let out: Outcome<T>;
   if (blocked) {
@@ -193,9 +206,9 @@ export async function mockCall<T>(key: ToolKey, ctx: CallCtx | undefined, summar
       return out;
     }
   } else if (policyInput) {
-    const ids = mockPoliciesFor(def.id);
+    const ids = policies.filter((p) => p.target.includes(def.id)).map((p) => p.id);
     if (ids.length) emit?.({ type: "policy", callId, decision: "allowed", policyId: ids.join(","), message: "Swytchcode: policy ok (mock)" });
   }
-  emit?.({ type: "tool_result", callId, ok: out.ok, summary: out.ok ? def.done : ownerMessage(out.error, INTEGRATION_LABEL[def.integration]), ms: out.ms, retries: 0 });
+  emit?.({ type: "tool_result", callId, ok: out.ok, summary: out.ok ? def.done : ownerMessage(out.error, INTEGRATION_LABEL[def.integration]), ms: out.ms, retries: 0, ...(!out.ok && out.error.kind === "not_connected" ? { connect: true } : {}) });
   return out;
 }

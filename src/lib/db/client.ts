@@ -51,8 +51,10 @@ async function open(): Promise<Db> {
     await seedFixtures(db);
     return db;
   }
-  if (env.DATABASE_URL) return openServer(env.DATABASE_URL);
-  return openEmbedded(path.join(process.cwd(), "data", "pg"));
+  const db = await (env.DATABASE_URL ? openServer(env.DATABASE_URL) : openEmbedded(path.join(process.cwd(), "data", "pg")));
+  const { upgradeFirstShop } = await import("./first-shop");
+  await upgradeFirstShop(db);
+  return db;
 }
 
 const KEY = Symbol.for("bahi.db");

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildRfc822, encodeBase64Url } from "../integrations/gmail/parse";
 import type { CurrencyConfig } from "../integrations/money";
+import { translator } from "../i18n/core";
 import { invoiceCreateBody, refundBody } from "../integrations/paypal/body";
 import {
   alignedToLine,
@@ -136,7 +137,7 @@ describe("email-known-clients-only", () => {
 
 describe("explainPolicies", () => {
   it("describes each policy in plain language with its threshold", () => {
-    const list = explainPolicies({ ...cfg, recipientCount: 3 });
+    const list = explainPolicies({ ...cfg, recipientCount: 3 }, translator({}));
     expect(list.map((p) => p.id).sort()).toEqual(policies.map((p) => p.id).sort());
     expect(list.find((p) => p.id === "link-approval-over-threshold")?.rule).toContain("₹50,000");
     expect(list.find((p) => p.id === "block-refund-over-limit")?.rule).toContain("₹10,000");

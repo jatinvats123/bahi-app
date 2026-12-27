@@ -42,6 +42,7 @@ Every external action runs through Swytchcode, so money never moves without poli
 
 - Upgrade phase 1 (Dec 2026), wins over older lines below: `src/lib/db/` schema, client, mock seed; `src/lib/store/invoices.ts` every ledger read and write (money is marked received only in `applyPayment` and `markPaidByOwner`); `src/lib/billing/links.ts` create a link at most once; `src/lib/integrations/razorpay/`; `src/lib/jobs.ts` worker (started in `src/instrumentation.ts`); `src/app/api/webhooks/razorpay/`; `src/lib/guardrails/pii.ts`; `src/lib/guest.ts` + `/live` + `/api/guest/*` visitor demo; `src/proxy.ts` owner password; `Dockerfile`, `docker/entrypoint.sh`, `docker-compose.yml`. Jira is gone. Schema change: edit `schema.ts`, then `npm run db:generate`.
 - Upgrade phase 2 (Dec 2026), collections agent: `src/lib/collect/` = `schedule.ts` (stages, 9 to 7 Mon-Sat window, reminder key), `remind.ts` (plan and send), `send.ts` (WhatsApp, template or email, at most once per key), `classify.ts` (`classifyReply`, the one interface Phase 3 swaps), `dates.ts` (date phrases, code only), `replies.ts` (what each label may do), `decide.ts` (owner's answers), `drafts.ts` (photo or voice note to draft), `interest.ts` + `bank-rate.ts` (MSMED, dated RBI rate) + `notice.ts`, `home.ts` (owner view, risk rules), `whatsapp.ts`, `inbox.ts`, `plan.ts`, `summary.ts`. Emergency stop: `guardrails/stop.ts`, checked in the Swytchcode runtime and the mock twin before every call; the tenant comes from `src/lib/tenant.ts`. UI: `src/components/home/`, `/notice/[id]`. A customer's message never marks a bill paid; final and notice never go without the owner's yes.
+- Upgrade phase 3 (Dec 2026), shops and own model, wins over older lines: `src/lib/tenant.ts` the current shop (`asTenant`, `tenantId()`, `currentShop()`; throws without one, never add a fallback). `src/lib/auth/` Better Auth, `session.ts` = `shopPage` for pages, `shopRoute` for routes; `src/lib/owner-api.ts` `shopWrite(schema, run, { ownerOnly })`. Every query filters by `tenantId()`, also lookups by id. `store/shops.ts`, `store/customers.ts` (the client list), `store/connections.ts`, `store/runs.ts` (Postgres). `swytch/connect.ts` + `providers.ts`. `policies/india-smb/` the rules, `guardrails/sync.ts` rewrites policies.json when a shop changes. `src/lib/books/` import and export. `src/app/trust`, `/onboarding`, `/login`, `/pricing` (`src/lib/plans.ts`). `src/lib/i18n/` + `src/locales/`: wrap every interface text in `t("Hinglish text")` and add it to en.json and hi.json. `ml/` + `collect/reply-model.ts`. `npm run shop -- claim|password|refresh`. Gone: OWNER_PASSWORD, getClientDirectory, data/runs.json, the SDK transport, Niyam over MCP.
 - The Swytchcode CLI must be 2.28 or newer for the version-2 policies.
 
 - `src/lib/brand.ts` name, tagline, wordmark. `src/lib/format.ts` INR + IST formatting.
@@ -120,13 +121,14 @@ If a design-taste skill is available, use it for every UI decision (the brief's 
 
 - `npm run dev` / `build` / `start`
 - `npm run lint` (eslint), `npm run typecheck` (tsc --noEmit), `npm run test` (vitest run)
-- `npm run check` = typecheck + lint + test
+- `npm run check` = typecheck + lint + check:text + test
+- `npm run eval:commands [-- --cached]`, `npm run eval:replies` (see `ml/README.md`), `npm run export:corrections`
 - `npm run contrast` = WCAG contrast report for the colour tokens in globals.css
-- `npm run swytch:configure [-- --apply]`, `setup:notion`, `smoke:swytch [-- --write --record]`, `seed:gmail [-- --apply]`, `docs:tools`
+- `npm run swytch:configure [-- --apply]`, `setup:notion`, `smoke:swytch [-- --write --record]`, `docs:tools`
 - `npm run eval:agent [-- --only S1 --runs 2 --pause 20 --verbose]` (mock adapters, real LLM), `npm run scenario -- S1|S2 [--auto]|S2-deny|S5|dup|email-guard` (live, verified), `npm run seed:inbox [-- --dry | --print]` (live)
 - `npm run e2e` (Playwright, builds and serves on :3210 with SWYTCH_MODE=mock AGENT_MODE=replay; `E2E_REUSE=1` reuses a running server), `npm run record:replays [-- --dry | --S3 <runId>]`, `npm run screenshots -- [--base URL] [--readme]`
 - `npm run demo:reset [-- --dry | --clean-only]` (live: clean + seed the stage story; mock: resets the running server's world)
-- `npm run policies:sync [-- --probe | --check]` (after changing thresholds, currency rate, APPROVAL_MODE or clients), `npm run approve [-- <apr_id> [--deny]]`
+- `npm run policies:sync [-- --probe | --check]` (after changing thresholds, currency rate, APPROVAL_MODE or clients)
 
 ## 8. End-of-phase protocol (every phase follows it)
 

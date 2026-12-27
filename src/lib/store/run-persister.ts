@@ -1,16 +1,14 @@
 import "server-only";
 import type { RunEvent } from "../events";
-import { recordFromEvents } from "../run-record";
-import { getRunStore, type RunStore } from "./runs";
+import { recordFromEvents, type RunRecord } from "../run-record";
+import { saveRun } from "./runs";
 
 /**
- * Appends a live run's events to the run store while it streams. Saves are
- * throttled (the whole record is rewritten atomically each time) and serialized by
- * the store, so concurrent runs cannot corrupt data/runs.json. flush() writes the
- * final state and never throws.
+ * Saves a live run while it streams, at most once a second, one save after another. flush() writes
+ * the final state and never throws.
  */
-export function createRunPersister(opts: { store?: RunStore; intervalMs?: number } = {}) {
-  const store = opts.store ?? getRunStore();
+export function createRunPersister(opts: { save?: (record: RunRecord) => Promise<void>; intervalMs?: number } = {}) {
+  const store = opts.save ?? saveRun;
   const intervalMs = opts.intervalMs ?? 1_000;
   const events: RunEvent[] = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -20,7 +18,7 @@ export function createRunPersister(opts: { store?: RunStore; intervalMs?: number
     timer = null;
     const record = recordFromEvents(events);
     if (!record) return chain;
-    chain = chain.then(() => store.save(record)).catch((e: unknown) => console.error("[runs] could not save run", e));
+    chain = chain.then(() => store(record)).catch((e: unknown) => console.error("[runs] could not save run", e));
     return chain;
   };
 

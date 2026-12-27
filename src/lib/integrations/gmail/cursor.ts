@@ -2,6 +2,7 @@ import "server-only";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { FIRST_SHOP, tenantId } from "../../tenant";
 
 /**
  * Inbox cursor: Bahi only reads mail that arrived after this moment.
@@ -16,6 +17,7 @@ function cursorFile(): string {
 
 /** Epoch seconds of the cursor, or null when none is set (or the file is unreadable). */
 export function readInboxCursor(): number | null {
+  if (tenantId() !== FIRST_SHOP) return null;
   try {
     const parsed = CursorSchema.safeParse(JSON.parse(readFileSync(cursorFile(), "utf8")));
     return parsed.success ? Math.floor(Date.parse(parsed.data.after) / 1000) : null;

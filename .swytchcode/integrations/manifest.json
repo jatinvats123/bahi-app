@@ -871,5 +871,32 @@
         "scope": "call"
       }
     }
+  },
+  "Niyam.circulars@1.0.0": {
+    "version": "1.0.0",
+    "sandbox_endpoint": "http://localhost:8000",
+    "production_endpoint": "http://localhost:8000",
+    "methods": 1,
+    "auth": {
+      "type": "none",
+      "provider_slug": "Niyam"
+    },
+    "init_details": {
+      "VERSION": "2.0.2",
+      "auth_type": "none"
+    },
+    "execution_policy": {
+      "max_retries": 0,
+      "http_timeout_ms": 60000,
+      "connect_timeout_ms": 5000,
+      "total_timeout_ms": 60000,
+      "on_401": "fail",
+      "max_concurrent": 5,
+      "max_response_bytes": 102400,
+      "idempotency": {
+        "mode": "none",
+        "scope": "call"
+      }
+    }
   }
 }

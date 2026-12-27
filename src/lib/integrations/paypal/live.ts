@@ -5,6 +5,7 @@ import { formatINR, istDateKey } from "../../format";
 import { liveCall } from "../live-call";
 import { toPaypalMoney, type CurrencyConfig } from "../money";
 import { andThen, failure, success, type Outcome } from "../result";
+import { currentShop } from "../../tenant";
 import type { CallCtx, CreateInvoiceInput, PaypalAdapter, PaypalInvoice } from "../types";
 import { invoiceCreateBody, refundBody } from "./body";
 import {
@@ -37,7 +38,7 @@ export function createPaypalLive(): PaypalAdapter {
   return {
     async createInvoice(input: CreateInvoiceInput, ctx) {
       const env = getEnv();
-      const body = invoiceCreateBody(input, { cfg, businessName: env.BUSINESS_NAME, merchantEmail: env.PAYPAL_MERCHANT_EMAIL });
+      const body = invoiceCreateBody(input, { cfg, businessName: currentShop().name, merchantEmail: env.PAYPAL_MERCHANT_EMAIL });
       const r = await liveCall(
         "paypalCreateInvoice",
         { body, headers: { Prefer: "return=representation" } },

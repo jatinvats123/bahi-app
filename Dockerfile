@@ -20,8 +20,8 @@ WORKDIR /app
 COPY --from=build --chown=node:node /app ./
 COPY docker/entrypoint.sh /usr/local/bin/bahi-entrypoint
 RUN sed -i 's/\r$//' /usr/local/bin/bahi-entrypoint && chmod 755 /usr/local/bin/bahi-entrypoint \
-  && chmod -R u+w /app/.swytchcode /app/docs \
-  && mkdir -p /data/home /data/bahi && rm -rf /app/data && ln -s /data/bahi /app/data && chown -R node:node /data /app/.swytchcode
+  && chmod -R u+w /app/.swytchcode /app/policies \
+  && mkdir -p /data/home /data/bahi && rm -rf /app/data && ln -s /data/bahi /app/data && chown -R node:node /data /app/.swytchcode /app/policies
 USER node
 VOLUME /data
 EXPOSE 3000

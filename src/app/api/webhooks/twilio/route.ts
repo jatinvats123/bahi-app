@@ -4,6 +4,7 @@ import { getEnv } from "@/lib/env";
 import { twilioWebhookUrl } from "@/lib/integrations/twilio/live";
 import { parseTwilio, validTwilioSignature } from "@/lib/integrations/twilio/parse";
 import { runJobsSoon } from "@/lib/jobs";
+import { asTenant, FIRST_SHOP } from "@/lib/tenant";
 
 export const runtime = "nodejs";
 
@@ -28,6 +29,8 @@ export async function POST(request: Request) {
   const event = parseTwilio(params);
   if (!event) return done();
   const db = await getDb();
+  // The number and its token belong to the first shop.
+  return asTenant(FIRST_SHOP, async () => {
   if (event.type === "message") {
     if ((await receiveWhatsapp(db, event.message)) === "queued") runJobsSoon();
   } else if (event.status === "failed" || event.status === "undelivered") {
@@ -35,4 +38,5 @@ export async function POST(request: Request) {
     if (await whatsappFailed(db, event.id)) runJobsSoon();
   }
   return done();
+  }, db);
 }

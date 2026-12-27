@@ -3,6 +3,7 @@
 import { CheckCircleIcon, InfoIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { useT } from "@/lib/i18n/client";
 
 type ToastTone = "info" | "success" | "error";
 interface ToastItem {
@@ -35,6 +36,7 @@ const ICON = { info: InfoIcon, success: CheckCircleIcon, error: WarningCircleIco
 const TONE = { info: "text-approval-ink", success: "text-paid-ink", error: "text-blocked-ink" } as const;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const tr = useT();
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const nextId = useRef(1);
   const reduce = useReducedMotion();
@@ -76,8 +78,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               >
                 <Icon size={20} weight="duotone" className={`mt-0.5 shrink-0 ${TONE[t.tone]}`} aria-hidden />
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-ink">{t.title}</p>
-                  {t.body ? <p className="mt-0.5 text-[13px] text-ink-soft">{t.body}</p> : null}
+                  <p className="text-sm font-semibold text-ink">{tr(t.title)}</p>
+                  {t.body ? <p className="mt-0.5 text-[13px] text-ink-soft">{tr(t.body)}</p> : null}
                   {t.action ? (
                     <button
                       type="button"
@@ -87,7 +89,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                       }}
                       className="mt-2 inline-flex h-8 items-center rounded-bahi border border-rule bg-paper-raised px-3 text-[13px] font-semibold text-ink hover:border-ink-faint"
                     >
-                      {t.action.label}
+                      {tr(t.action.label)}
                     </button>
                   ) : null}
                 </div>
@@ -95,7 +97,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                   type="button"
                   onClick={() => dismiss(t.id)}
                   className="-m-1 rounded p-1 text-ink-faint-text hover:text-ink"
-                  aria-label="Band karo"
+                  aria-label={tr("Band karo")}
                 >
                   <XIcon size={16} aria-hidden />
                 </button>

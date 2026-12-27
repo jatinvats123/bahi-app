@@ -2,24 +2,15 @@ import "server-only";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { Worker } from "node:worker_threads";
-import { classifyCliFailure, normalizeSdkError, type ExecError } from "./errors";
+import { classifyCliFailure, type ExecError } from "./errors";
 
 /**
- * How a tool call reaches Swytchcode. Both paths run the same Swytchcode kernel
- * (validation, policies, credentials, retries, idempotency, audit):
- *
- * - "cli" (default): async spawn of the native swytchcode binary with the input as
- *   JSON on stdin (`swytchcode exec <id> --json --stdin`). Non-blocking, gives us the exit
- *   code, stdout and stderr, which is how approval holds are detected (they print
- *   plain text and exit 7; no JSON). The binary is spawned directly, never through
- *   cmd.exe, so there is no shell and no quoting to get wrong on Windows.
- * - "sdk": @swytchcode/runtime's exec(). It uses spawnSync, which would freeze the
- *   Next.js server (and every open NDJSON stream) for the whole API call, so it runs
- *   inside a worker thread. Its errors are normalized with normalizeSdkError().
+ * How a tool call reaches Swytchcode: an async spawn of the native swytchcode binary with the input as
+ * JSON on stdin (`swytchcode exec <id> --json --stdin --tenant <shop>`). It gives us the exit code, stdout
+ * and stderr, which is how approval holds are detected (plain text and exit 7, no JSON). The binary is
+ * spawned directly, never through cmd.exe, so there is no shell and no quoting to get wrong on Windows.
+ * The npm SDK runs the same binary with spawnSync, which would freeze the server for the whole call.
  */
-
-export type TransportName = "cli" | "sdk";
 
 export interface TransportRequest {
   tool: string;
@@ -28,6 +19,10 @@ export interface TransportRequest {
   timeoutMs: number;
   dryRun: boolean;
   bin: string | null;
+  /** The shop the call runs for. Swytchcode uses that shop's own account and never falls back to ours. */
+  tenant: string;
+  /** The shop's name, shown to whoever approves a held call. */
+  tenantLabel: string;
 }
 
 export type TransportResponse =
@@ -75,9 +70,10 @@ export function resolveSwytchcodeBinary(env: NodeJS.ProcessEnv = process.env, cw
   return process.platform === "win32" ? null : "swytchcode";
 }
 
-function cliArgs(tool: string, dryRun: boolean): string[] {
+function cliArgs({ tool, dryRun, tenant, tenantLabel }: TransportRequest): string[] {
+  if (!tenant) throw new Error("a Swytchcode call needs a shop");
   // 2.28 reads stdin for a named tool only when asked to.
-  const args = ["exec", tool, "--json", "--stdin"];
+  const args = ["exec", tool, "--json", "--stdin", "--tenant", tenant, "--tenant-label", tenantLabel];
   if (dryRun) args.push("--dry-run");
   return args;
 }
@@ -103,7 +99,7 @@ export function runCli(req: TransportRequest): Promise<TransportResponse> {
       resolve(r);
     };
 
-    const child = spawn(bin, cliArgs(req.tool, req.dryRun), {
+    const child = spawn(bin, cliArgs(req), {
       cwd: req.cwd,
       env: cliEnv(),
       windowsHide: true,
@@ -164,70 +160,5 @@ export function runCliText(opts: { bin: string | null; args: string[]; cwd: stri
     child.on("close", (code) => done({ code, stdout, stderr }));
     child.stdin.on("error", () => {});
     child.stdin.end(opts.stdin ?? "");
-  });
-}
-
-/**
- * Runs @swytchcode/runtime inside a worker so its spawnSync cannot block the server.
- * The worker source is inline (eval) so the bundler never has to trace a worker file;
- * it require()s the package from node_modules at run time.
- */
-const SDK_WORKER_SOURCE = `
-const { parentPort, workerData } = require("node:worker_threads");
-const { createRequire } = require("node:module");
-const req = createRequire(workerData.resolveFrom);
-const { exec } = req("@swytchcode/runtime");
-exec(workerData.tool, workerData.input, workerData.options).then(
-  (data) => parentPort.postMessage({ ok: true, data }),
-  (e) => {
-    const c = e && e.cause;
-    parentPort.postMessage({
-      ok: false,
-      message: String((e && e.message) || e),
-      cause: typeof c === "number" ? c : c && typeof c === "object" && typeof c.code === "string" ? { code: c.code } : null,
-      details: (e && e.details) || null,
-    });
-  },
-);
-`;
-
-interface SdkWorkerMessage {
-  ok: boolean;
-  data?: unknown;
-  message?: string;
-  cause?: number | { code: string } | null;
-  details?: { category?: string; retryable?: boolean } | null;
-}
-
-export function runSdk(req: TransportRequest): Promise<TransportResponse> {
-  return new Promise((resolve) => {
-    const env: Record<string, string> = {};
-    if (req.bin) env.SWYTCHCODE_BIN = req.bin; // skip the .cmd shim + node launcher hop
-    env.SWYTCHCODE_NO_TELEMETRY = cliEnv().SWYTCHCODE_NO_TELEMETRY ?? "1";
-    const worker = new Worker(SDK_WORKER_SOURCE, {
-      eval: true,
-      workerData: {
-        tool: req.tool,
-        input: req.input ?? {},
-        resolveFrom: path.join(req.cwd, "package.json"),
-        options: { cwd: req.cwd, env, dryRun: req.dryRun, timeoutMs: req.timeoutMs },
-      },
-    });
-    let settled = false;
-    const finish = (r: TransportResponse) => {
-      if (settled) return;
-      settled = true;
-      void worker.terminate();
-      resolve(r);
-    };
-    worker.once("message", (m: SdkWorkerMessage) => {
-      if (m.ok) return finish({ ok: true, data: m.data ?? null, stderr: "" });
-      const err = Object.assign(new Error(m.message ?? "Swytchcode SDK call failed"), { cause: m.cause ?? undefined, details: m.details ?? undefined });
-      finish({ ok: false, stderr: "", error: normalizeSdkError(err) });
-    });
-    worker.once("error", (e) => finish({ ok: false, stderr: "", error: { kind: "unknown", message: `Swytchcode SDK worker failed: ${e.message}` } }));
-    worker.once("exit", (code) => {
-      if (code !== 0) finish({ ok: false, stderr: "", error: { kind: "unknown", message: `Swytchcode SDK worker exited with code ${code}` } });
-    });
   });
 }

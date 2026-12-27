@@ -12,6 +12,8 @@ const BASE = `http://127.0.0.1:${PORT}`;
 
 export default defineConfig({
   testDir: "e2e",
+  // Signs in to the sample shop once; every test starts from that session.
+  globalSetup: "./e2e/sign-in.ts",
   outputDir: "test-results",
   fullyParallel: false,
   workers: 2,
@@ -21,6 +23,7 @@ export default defineConfig({
   reporter: [["list"]],
   use: {
     baseURL: BASE,
+    storageState: "test-results/.session.json",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     locale: "en-IN",
@@ -34,12 +37,11 @@ export default defineConfig({
   ],
   webServer: {
     command: process.env.E2E_REUSE ? `npx next start -p ${PORT}` : `npm run build && npx next start -p ${PORT}`,
-    url: `${BASE}/api/brief`,
+    url: `${BASE}/api/healthz`,
     reuseExistingServer: Boolean(process.env.E2E_REUSE),
     timeout: 300_000,
     stdout: "ignore",
     stderr: "pipe",
-    // Blank on purpose: a real .env in the folder must not lock the tests out.
-    env: { OWNER_PASSWORD: "", LIVE_GUEST: "0", SWYTCH_MODE: "mock", AGENT_MODE: "replay", REPLAY_SPEED: "8", BUSINESS_NAME: "DukaanSetu" },
+      env: { BAHI_PUBLIC_URL: BASE, LIVE_GUEST: "0", SWYTCH_MODE: "mock", AGENT_MODE: "replay", REPLAY_SPEED: "8", BUSINESS_NAME: "DukaanSetu" },
   },
 });

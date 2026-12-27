@@ -2,8 +2,8 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
 import { generateText, hasToolCall, isStepCount } from "ai";
-import { getClientDirectory } from "../clients";
-import { getDb, type Db } from "../db/client";
+import type { Db } from "../db/client";
+import { listClients } from "../store/customers";
 import { getEnv } from "../env";
 import { niyamFromEnv } from "../gst/niyam";
 import type { RunEvent, RunEventDraft } from "../events";
@@ -11,7 +11,7 @@ import { getApprovalStore } from "../guardrails/approvals";
 import { explainLive } from "../guardrails/live";
 import { getIntegrations } from "../integrations";
 import type { Integrations } from "../integrations/types";
-import { asTenant } from "../tenant";
+import { currentShop, tenantDb } from "../tenant";
 import { AGENT_PROVIDER_OPTIONS, AllModelsFailedError, createFallbackModel, modelCandidatesFromEnv, type FallbackModel } from "./model";
 import { buildSystemPrompt, detectOwnerLanguage, MAX_SPEAK_WORDS, MAX_STEPS } from "./prompt";
 import { createAgentTools, createRunState, type AgentRunState, type AgentToolName, type ApprovalDeps } from "./tools";
@@ -25,6 +25,8 @@ import { createAgentTools, createRunState, type AgentRunState, type AgentToolNam
 export interface RunRequest {
   text: string;
   source: "text" | "voice";
+  /** Who gave the order. Staff cannot refund or mark money received. */
+  by: "owner" | "staff";
 }
 
 export interface RunOptions {
@@ -88,12 +90,10 @@ function firstSentence(text: string): string {
   return text.split(/(?<=[.!?।])\s+|\n/)[0] ?? text;
 }
 
-export function runAgent(req: RunRequest, opts: RunOptions = {}): Promise<RunResult> {
-  return asTenant({ workspace: "owner", db: opts.db }, () => runOwnerCommand(req, opts));
-}
-
-async function runOwnerCommand(req: RunRequest, opts: RunOptions): Promise<RunResult> {
+/** Runs for the current shop (src/lib/tenant.ts). */
+export async function runAgent(req: RunRequest, opts: RunOptions = {}): Promise<RunResult> {
   const env = getEnv();
+  const shop = currentShop();
   const integrations = opts.integrations ?? getIntegrations();
   const now = opts.now ?? (() => new Date());
   const runId = opts.runId ?? newRunId();
@@ -138,9 +138,10 @@ async function runOwnerCommand(req: RunRequest, opts: RunOptions): Promise<RunRe
     return done(null, null);
   }
 
-  let db: Db;
+  const db = opts.db ?? tenantDb();
+  let clients;
   try {
-    db = opts.db ?? (await getDb());
+    clients = await listClients(db);
   } catch (e) {
     console.error("[agent] database unavailable", e);
     emit({ type: "error", recoverable: false, message: "Ledger ka database nahi mila, isliye kuch nahi kiya. DATABASE_URL check karein." });
@@ -166,12 +167,13 @@ async function runOwnerCommand(req: RunRequest, opts: RunOptions): Promise<RunRe
     db,
     emit,
     command: text,
-    clients: getClientDirectory(),
+    by: req.by,
+    clients,
     config: {
-      businessName: env.BUSINESS_NAME,
-      approvalThresholdInr: env.APPROVAL_THRESHOLD_INR,
-      opsChannel: env.SLACK_OPS_CHANNEL,
-      approvalsChannel: env.SLACK_APPROVALS_CHANNEL,
+      businessName: shop.name,
+      approvalThresholdInr: shop.approvalThresholdInr,
+      opsChannel: shop.slackOps,
+      approvalsChannel: shop.slackApprovals,
     },
     now,
     signal: controller.signal,
@@ -188,9 +190,9 @@ async function runOwnerCommand(req: RunRequest, opts: RunOptions): Promise<RunRe
       model,
       instructions: buildSystemPrompt({
         now: now(),
-        businessName: env.BUSINESS_NAME,
-        approvalThresholdInr: env.APPROVAL_THRESHOLD_INR,
-        opsChannel: env.SLACK_OPS_CHANNEL,
+        businessName: shop.name,
+        approvalThresholdInr: shop.approvalThresholdInr,
+        opsChannel: shop.slackOps,
         language: detectOwnerLanguage(text),
         gstLookup: gst !== null,
       }),

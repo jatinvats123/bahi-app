@@ -1,17 +1,19 @@
 import "server-only";
 import { sql } from "drizzle-orm";
-import { getClientDirectory } from "../clients";
 import { getInvoices } from "../fixtures";
+import { FIRST_SHOP } from "../tenant";
 import type { Db } from "./client";
-import { customers, invoices, payments, type StoredInvoiceStatus } from "./schema";
+import { createFirstShop } from "./first-shop";
+import { invoices, payments, type StoredInvoiceStatus } from "./schema";
 
-/** Fill an empty (mock) database from fixtures/, dates relative to `now`. */
+/** The sample shop for mock mode, from fixtures/, dates relative to `now`. */
 export async function seedFixtures(db: Db, now: Date = new Date()): Promise<void> {
-  await db.insert(customers).values(getClientDirectory().map((c) => ({ id: c.id, name: c.name, contact: c.contact, email: c.email, currency: c.currency })));
+  await createFirstShop(db);
   const rows = getInvoices(now);
   await db.insert(invoices).values(
     rows.map((i) => ({
       id: i.id,
+      workspace: FIRST_SHOP,
       customerId: i.clientId,
       description: i.description,
       amountPaise: i.amountInr * 100,
@@ -32,8 +34,11 @@ export async function seedFixtures(db: Db, now: Date = new Date()): Promise<void
   await db.insert(payments).values(paid.map((i) => ({ id: `pay_mock_${i.id}`, invoiceId: i.id, provider: "razorpay", amountPaise: i.amountInr * 100, source: "webhook" as const, paidAt: new Date(`${i.paidOn}T12:00:00+05:30`) })));
 }
 
-/** Mock mode only: back to the fixtures. */
+/** Mock mode only: the sample shop back to its fixtures. Accounts and other shops stay. */
 export async function reseedFixtures(db: Db, now?: Date): Promise<void> {
-  await db.execute(sql`truncate table payments, invoices, customers, events, approvals, jobs, settings, messages, replies, decisions, actions restart identity cascade`);
+  const mine = sql`workspace = ${FIRST_SHOP}`;
+  await db.execute(sql`delete from payments where invoice_id in (select id from invoices where ${mine})`);
+  for (const t of ["invoices", "customers", "approvals", "jobs", "settings", "messages", "replies", "decisions", "actions", "connections", "runs"]) await db.execute(sql`delete from ${sql.identifier(t)} where ${mine}`);
+  await db.execute(sql`delete from events`);
   await seedFixtures(db, now);
 }

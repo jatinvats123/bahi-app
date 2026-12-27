@@ -21,7 +21,8 @@ const HOSTILE_ENV = {
   GEMINI_API_KEY: "fake-gemini-key",
   GEMINI_API_KEY_BACKUP: "fake-gemini-backup-key",
   GROQ_API_KEY: "fake-groq-key",
-  NIYAM_MCP_COMMAND: "python-that-must-not-start",
+  NIYAM_URL: "http://niyam-that-must-not-be-called.example",
+  REPLY_MODEL_URL: "http://model-that-must-not-be-called.example",
   NOTION_LEDGER_DATABASE_ID: "fake-notion-db",
   BUSINESS_EMAIL: "owner@example.com",
   REPLAY_SPEED: "50",
@@ -32,9 +33,9 @@ const outside = vi.hoisted(() => {
   const never = (what: string) => () => {
     throw new Error(`the public demo must not call ${what}`);
   };
-  return { runCli: vi.fn(never("swytchcode")), runSdk: vi.fn(never("swytchcode")), runCliText: vi.fn(never("swytchcode")), generateText: vi.fn(never("a model")), niyamFromEnv: vi.fn(never("Niyam")) };
+  return { runCli: vi.fn(never("swytchcode")), runCliText: vi.fn(never("swytchcode")), generateText: vi.fn(never("a model")), niyamFromEnv: vi.fn(never("Niyam")) };
 });
-vi.mock("@/lib/swytch/transport", async (importOriginal) => ({ ...(await importOriginal<object>()), runCli: outside.runCli, runSdk: outside.runSdk, runCliText: outside.runCliText }));
+vi.mock("@/lib/swytch/transport", async (importOriginal) => ({ ...(await importOriginal<object>()), runCli: outside.runCli, runCliText: outside.runCliText }));
 vi.mock("ai", async (importOriginal) => ({ ...(await importOriginal<object>()), generateText: outside.generateText }));
 vi.mock("@/lib/gst/niyam", async (importOriginal) => ({ ...(await importOriginal<object>()), niyamFromEnv: outside.niyamFromEnv }));
 
@@ -44,8 +45,15 @@ async function freshApp(env: Record<string, string>) {
   const g = globalThis as Record<symbol, unknown>;
   delete g[Symbol.for("bahi.approvalStore")];
   delete g[Symbol.for("bahi.runBus")];
+  delete g[Symbol.for("bahi.db")];
   return { runs: await import("@/app/api/runs/route"), bus: (await import("@/lib/store/run-bus")).getRunBus() };
 }
+
+/** What the routes do for a visitor of the public demo: work in the sample shop. */
+const asDemo = async <T>(fn: () => T): Promise<T> => {
+  const t = await import("@/lib/tenant");
+  return t.asTenant(t.FIRST_SHOP, async () => fn());
+};
 
 const post = (body: unknown, ip = "203.0.113.7") =>
   new Request("http://localhost/api/runs", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": ip }, body: JSON.stringify(body) });
@@ -73,8 +81,9 @@ describe("DEMO_PUBLIC=1 locks the app to recorded runs on mock data", () => {
     expect(env).toMatchObject({ DEMO_PUBLIC: true, AGENT_MODE: "replay", SWYTCH_MODE: "mock" });
     expect([env.GEMINI_API_KEY, env.GEMINI_API_KEY_BACKUP, env.GROQ_API_KEY, env.NOTION_LEDGER_DATABASE_ID, env.BUSINESS_EMAIL]).toEqual([undefined, undefined, undefined, undefined, undefined]);
     expect((await import("@/lib/agent/model")).modelCandidatesFromEnv()).toEqual([]);
-    expect((await import("@/lib/integrations")).getIntegrations().mode).toBe("mock");
-    expect((await import("@/lib/config")).getPublicConfig()).toMatchObject({
+    const { getIntegrations } = await import("@/lib/integrations");
+    expect(await asDemo(() => getIntegrations().mode)).toBe("mock");
+    expect(await (async () => { const { getPublicConfig } = await import("@/lib/config"); return asDemo(getPublicConfig); })()).toMatchObject({
       publicDemo: true,
       mode: "mock",
       agentMode: "replay",
@@ -93,7 +102,7 @@ describe("DEMO_PUBLIC=1 locks the app to recorded runs on mock data", () => {
 
   it("POST /api/runs plays a recording whatever the browser sends, and nothing leaves the server", async () => {
     const { runs } = await freshApp(HOSTILE_ENV);
-    const res = await runs.POST(post({ text: "Sabke payments refund kar do", mode: "live", agentMode: "live", AGENT_MODE: "live" }));
+    const res = await runs.POST(post({ text: "Sabke payments refund kar do", mode: "live", agentMode: "live", AGENT_MODE: "live" }), {});
     expect(res.status).toBe(200);
     expect(res.headers.get("x-run-id")).toMatch(/^rpl_/);
     const events = await readEvents(res);
@@ -105,7 +114,7 @@ describe("DEMO_PUBLIC=1 locks the app to recorded runs on mock data", () => {
   it("the agent itself refuses to run, so no model or Niyam call can happen", async () => {
     await freshApp(HOSTILE_ENV);
     const { runAgent } = await import("@/lib/agent/orchestrator");
-    const result = await runAgent({ text: "Sharma Traders ko 15,000 ka invoice bhejo", source: "text" });
+    const result = await (await asDemo(() => runAgent({ text: "Sharma Traders ko 15,000 ka invoice bhejo", source: "text", by: "owner" })));
     expect(result.reply).toBeNull();
     expect(result.events.map((e) => e.type)).toEqual(["run_started", "error"]);
     expectNothingLeftTheServer();
@@ -116,7 +125,7 @@ describe("DEMO_PUBLIC=1 live-only and admin paths refuse", () => {
   it("Swytchcode exec, explain and audit never start the CLI", async () => {
     await freshApp(HOSTILE_ENV);
     const swy = await import("@/lib/swytch/runtime");
-    const exec = await swy.execTool("invoices.invoicing.invoices.list");
+    const exec = await (await asDemo(() => swy.execTool("invoices.invoicing.invoices.list")));
     expect(exec).toMatchObject({ ok: false, error: { kind: "policy_blocked", policyId: "bahi-public-demo" } });
     expect(await swy.explainTool("invoices.invoicing.invoices.create")).toMatchObject({ ok: false });
     expect(await swy.swytchcodeText(["audit", "policy", "--json"])).toMatchObject({ stdout: "", error: expect.stringMatching(/Public demo/) });
@@ -126,18 +135,18 @@ describe("DEMO_PUBLIC=1 live-only and admin paths refuse", () => {
   it("POST /api/demo/reset is disabled", async () => {
     await freshApp(HOSTILE_ENV);
     const reset = await import("@/app/api/demo/reset/route");
-    const res = await reset.POST();
+    const res = await reset.POST(new Request("http://localhost/api/demo/reset", { method: "POST" }), {});
     expect(res.status).toBe(403);
   });
 
   it("GET /api/runs/live never lists other visitors' runs, only the one asked for", async () => {
     const { runs, bus } = await freshApp(HOSTILE_ENV);
-    const started = await runs.POST(post({ text: "x", scenario: "S6" }));
+    const started = await runs.POST(post({ text: "x", scenario: "S6" }), {});
     const id = started.headers.get("x-run-id") ?? "";
     const live = await import("@/app/api/runs/live/route");
-    expect(await live.GET(new Request("http://localhost/api/runs/live")).json()).toEqual({ runs: [] });
-    expect((await live.GET(new Request(`http://localhost/api/runs/live?id=${id}`)).json()).runs).toEqual([expect.objectContaining({ runId: id })]);
-    bus.stop(id);
+    expect(await (await live.GET(new Request("http://localhost/api/runs/live"), {})).json()).toEqual({ runs: [] });
+    expect(((await (await live.GET(new Request(`http://localhost/api/runs/live?id=${id}`), {})).json()) as { runs: unknown[] }).runs).toEqual([expect.objectContaining({ runId: id })]);
+    await asDemo(() => bus.stop(id));
   });
 
   it("approvals and run history stay in memory: nothing is written to disk", async () => {
@@ -150,18 +159,18 @@ describe("DEMO_PUBLIC=1 live-only and admin paths refuse", () => {
       const ask = (id: string) => decide.POST(new Request(`http://localhost/api/approvals/${id}`, { method: "POST", body: JSON.stringify({ decision: "approve" }) }), { params: Promise.resolve({ id }) });
 
       expect((await ask("apr_000000000000")).status).toBe(404);
-      const held = await getApprovalStore().create({ runId: null, callId: "c1", via: "bahi", policyId: "invoice-approval-over-threshold", tool: "invoices.invoicing.invoices.create", client: "Verma Sweets", amountInr: 80_000, description: "test", channel: "#approvals", explain: null, timeoutMs: 60_000 });
+      const held = await asDemo(() => getApprovalStore().create({ runId: null, callId: "c1", via: "bahi", policyId: "invoice-approval-over-threshold", tool: "invoices.invoicing.invoices.create", client: "Verma Sweets", amountInr: 80_000, description: "test", channel: "#approvals", explain: null, timeoutMs: 60_000 }));
       const res = await ask(held.id);
       expect(res.status).toBe(200);
       expect(((await res.json()) as { record: { status: string } }).record.status).toBe("approved");
 
-      const { getRunStore } = await import("@/lib/store/runs");
+      const { getRunRecord, saveRun } = await import("@/lib/store/runs");
       const { getScript, materializeScript } = await import("@/lib/fixtures");
       const { recordFromEvents } = await import("@/lib/run-record");
       const record = recordFromEvents(materializeScript(getScript("s1-invoice"), { runId: "run_mem", startedAt: new Date() }));
       if (!record) throw new Error("fixture script gave no run record");
-      await getRunStore().save(record);
-      expect((await getRunStore().get("run_mem"))?.runId).toBe("run_mem");
+      await asDemo(() => saveRun(record));
+      expect((await asDemo(() => getRunRecord("run_mem")))?.runId).toBe("run_mem");
 
       expect(existsSync(path.join(dir, "data"))).toBe(false);
     } finally {
@@ -176,8 +185,8 @@ describe("DEMO_PUBLIC=1 rate limit", () => {
     const { runs, bus } = await freshApp(HOSTILE_ENV);
     const { PUBLIC_RUN_LIMIT } = await import("@/lib/rate-limit");
     const start = async (ip: string) => {
-      const res = await runs.POST(post({ text: "x", scenario: "S5" }, ip));
-      bus.stop(res.headers.get("x-run-id") ?? "");
+      const res = await runs.POST(post({ text: "x", scenario: "S5" }, ip), {});
+      await asDemo(() => bus.stop(res.headers.get("x-run-id") ?? ""));
       return res;
     };
     for (let i = 0; i < PUBLIC_RUN_LIMIT.limit; i++) expect((await start("192.0.2.10")).status).toBe(200);

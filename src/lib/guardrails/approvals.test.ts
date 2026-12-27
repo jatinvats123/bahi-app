@@ -1,10 +1,12 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { openEmbedded, type Db } from "../db/client";
+import { GUEST_SHOP, setShopForProcess } from "../tenant";
 import { createApprovalStore } from "./approvals";
 
 let db: Db;
 beforeAll(async () => {
   db = await openEmbedded();
+  await setShopForProcess(GUEST_SHOP, db);
 }, 30_000);
 const base = { runId: "run_1", callId: "c_1", via: "bahi" as const, policyId: "invoice-approval-over-threshold", tool: "invoices.invoicing.invoices.create", client: "Verma Sweets", amountInr: 80_000, description: "Diwali order", channel: "#approvals", explain: null };
 

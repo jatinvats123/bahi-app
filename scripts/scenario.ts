@@ -10,7 +10,7 @@
  * npm run scenario -- email-guard   an email to an outsider is blocked before Gmail is called
  * npm run scenario -- S3 | S4 | S6  run and print the steps
  */
-import { flag, loadLocalEnv, table } from "./lib/env";
+import { flag, loadLocalEnv, openFirstShop, table } from "./lib/env";
 
 loadLocalEnv();
 
@@ -45,6 +45,7 @@ async function main() {
     process.exitCode = 1;
     return;
   }
+  const { db } = await openFirstShop();
   const io = createIntegrations("live");
   const store = getApprovalStore();
   const startedAt = Date.now();
@@ -52,7 +53,7 @@ async function main() {
 
   /** Policy decisions Swytchcode logged since this scenario started. */
   const policyLog = async (policyId: string) => {
-    const out = await swytchcodeText(["audit", "policy", "--json", "-n", "50"]);
+    const out = await swytchcodeText(["audit", "policy", "--tenant", "owner", "--json", "-n", "50"]);
     return parsePolicyLines(out.stdout).filter((r) => r.policyId === policyId && Date.parse(r.ts) >= startedAt - 2_000);
   };
   /** Exec-log proof that a blocked call never reached the provider. */
@@ -86,7 +87,7 @@ async function main() {
     const persister = createRunPersister();
     console.log(`${id}: "${text}"\n`);
     const r = await runAgent(
-      { text, source: "text" },
+      { text, source: "text", by: "owner" },
       {
         integrations: io,
         onEvent: (e) => {
@@ -123,9 +124,7 @@ async function main() {
   type InvoiceOut = { ok?: boolean; status?: string; invoiceId?: string; error?: string; approvedBy?: string };
   const invoiceOut = (r: Awaited<ReturnType<typeof run>>) => r.toolResults.find((t) => t.name === "create_and_send_invoice")?.output as InvoiceOut | undefined;
 
-  const { getDb } = await import("../src/lib/db/client");
   const { getInvoice, listInvoices } = await import("../src/lib/store/invoices");
-  const db = await getDb();
   const verifySent = async (invoiceId: string | undefined, amountInr: number) => {
     const inv = invoiceId ? await getInvoice(db, invoiceId) : null;
     checks.push([`ledger row sent, ${formatINR(amountInr)}`, Boolean(inv && inv.amountInr === amountInr && ["sent", "part_paid", "paid"].includes(inv.status)), inv ? `${inv.clientName} ${inv.status}` : "no row"]);

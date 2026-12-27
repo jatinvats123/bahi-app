@@ -2,9 +2,11 @@
 
 import { CheckIcon, CopyIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
+import { useT } from "@/lib/i18n/client";
 
 /** Small copy button for an id (invoice ids in the ledger and the timeline). */
 export function CopyId({ value, label = "Invoice id" }: { value: string; label?: string }) {
+  const t = useT();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -25,8 +27,8 @@ export function CopyId({ value, label = "Invoice id" }: { value: string; label?:
     <button
       type="button"
       onClick={() => void copy()}
-      aria-label={copied ? `${label} copy ho gaya` : `${label} ${value} copy karo`}
-      title={copied ? "Copy ho gaya" : "Copy karo"}
+      aria-label={copied ? t("{label} copy ho gaya", { label }) : t("{label} {value} copy karo", { label, value })}
+      title={copied ? t("Copy ho gaya") : t("Copy karo")}
       data-testid="copy-id"
       className="inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] align-middle text-ink-faint-text transition-colors hover:bg-paper-sunk hover:text-ink"
     >

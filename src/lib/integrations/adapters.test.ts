@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "../db/client";
+import { FIRST_SHOP, setShopForProcess } from "../tenant";
 import type { RunEventDraft } from "../events";
 import type { ExecInput, ExecOptions, ExecResult } from "../swytch/runtime";
 import { createGmailLive } from "./gmail/live";
@@ -20,8 +21,8 @@ vi.mock("../swytch/runtime", () => ({
     calls.push({ tool, input });
     const data = respond(tool, input);
     const invalid = opts.validate?.(data);
-    if (invalid) return { ok: false, status: "failed", error: invalid, ms: 5, callId: "c", transport: "cli" };
-    return { ok: true, status: "done", data, ms: 5, callId: "c", transport: "cli" };
+    if (invalid) return { ok: false, status: "failed", error: invalid, ms: 5, callId: "c" };
+    return { ok: true, status: "done", data, ms: 5, callId: "c" };
   },
 }));
 
@@ -60,7 +61,7 @@ describe("mock world", () => {
 
   beforeEach(async () => {
     // Every mock call reads the emergency stop; open the embedded database before the clock starts.
-    await getDb();
+    await setShopForProcess(FIRST_SHOP, await getDb());
     resetMockWorld(new Date("2026-09-25T06:00:00Z"));
     m = createIntegrations("mock");
     events = [];

@@ -1,10 +1,11 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { and, desc, eq, lte } from "drizzle-orm";
+import { and, desc, eq, lte, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, type Db } from "../db/client";
 import { approvals } from "../db/schema";
+import { tenantId } from "../tenant";
 
 /**
  * Bahi's approval desk. When the Swytchcode gate policy (invoice-approval-over-threshold)
@@ -41,17 +42,15 @@ export const ApprovalRecordSchema = z.object({
   swytchcodeRequestId: z.string().nullable().default(null),
   /** The invoice waiting on this decision. */
   invoiceId: z.string().nullable().default(null),
-  workspace: z.enum(["owner", "guest"]).default("owner"),
 });
 export type ApprovalRecord = z.infer<typeof ApprovalRecordSchema>;
 
 const MAX_LISTED = 200;
 
-export type NewApproval = Omit<ApprovalRecord, "id" | "status" | "createdAt" | "decidedAt" | "by" | "expiresAt" | "swytchcodeRequestId" | "invoiceId" | "workspace"> & {
+export type NewApproval = Omit<ApprovalRecord, "id" | "status" | "createdAt" | "decidedAt" | "by" | "expiresAt" | "swytchcodeRequestId" | "invoiceId"> & {
   timeoutMs: number;
   swytchcodeRequestId?: string | null;
   invoiceId?: string | null;
-  workspace?: "owner" | "guest";
 };
 
 export type DecideResult = { ok: true; record: ApprovalRecord } | { ok: false; reason: "not_found" | "already_decided" | "expired"; record?: ApprovalRecord };
@@ -65,10 +64,15 @@ export function createApprovalStore(database: Db | Promise<Db> | (() => Promise<
   bus.setMaxListeners(100);
   const open = async () => (typeof database === "function" ? database() : database);
 
+  const read = async (where: SQL | undefined): Promise<ApprovalRecord | null> => {
+    const [row] = await (await open()).select().from(approvals).where(where);
+    return row ? ApprovalRecordSchema.parse(row.record) : null;
+  };
+
   /** pending -> next, once. Null when it was no longer pending. */
   async function settle(id: string, status: "approved" | "denied" | "expired", by: string | null): Promise<ApprovalRecord | null> {
     const db = await open();
-    const current = await store.peek(id);
+    const current = await read(eq(approvals.id, id));
     if (!current) return null;
     const record: ApprovalRecord = { ...current, status, by, decidedAt: now().toISOString() };
     const hit = await db.update(approvals).set({ status, record }).where(and(eq(approvals.id, id), eq(approvals.status, "pending"))).returning({ id: approvals.id });
@@ -77,7 +81,7 @@ export function createApprovalStore(database: Db | Promise<Db> | (() => Promise<
     return record;
   }
 
-  /** Pending approvals past their deadline become expired (on every read). */
+  /** Pending approvals past their deadline become expired (on every read), for every shop. */
   async function expireOverdue(): Promise<void> {
     const db = await open();
     const late = await db.select({ id: approvals.id }).from(approvals).where(and(eq(approvals.status, "pending"), lte(approvals.expiresAt, now())));
@@ -98,21 +102,21 @@ export function createApprovalStore(database: Db | Promise<Db> | (() => Promise<
         by: null,
       });
       const db = await open();
-      await db.insert(approvals).values({ id: record.id, workspace: record.workspace, status: "pending", createdAt: t, expiresAt: new Date(record.expiresAt), record });
+      await db.insert(approvals).values({ id: record.id, workspace: tenantId(), status: "pending", createdAt: t, expiresAt: new Date(record.expiresAt), record });
       return record;
     },
 
-    /** The stored record as it is, without expiring anything. */
-    async peek(id: string): Promise<ApprovalRecord | null> {
-      const [row] = await (await open()).select().from(approvals).where(eq(approvals.id, id));
-      return row ? ApprovalRecordSchema.parse(row.record) : null;
-    },
+    /** The stored record as it is, without expiring anything. Another shop's id finds nothing. */
+    peek: (id: string): Promise<ApprovalRecord | null> => read(and(eq(approvals.id, id), eq(approvals.workspace, tenantId()))),
 
-    async list(workspace: "owner" | "guest" = "owner"): Promise<ApprovalRecord[]> {
+    /** The current shop's approvals. */
+    async list(): Promise<ApprovalRecord[]> {
       await expireOverdue();
-      const rows = await (await open()).select().from(approvals).where(eq(approvals.workspace, workspace)).orderBy(desc(approvals.createdAt)).limit(MAX_LISTED);
+      const rows = await (await open()).select().from(approvals).where(eq(approvals.workspace, tenantId())).orderBy(desc(approvals.createdAt)).limit(MAX_LISTED);
       return rows.map((r) => ApprovalRecordSchema.parse(r.record));
     },
+
+    expireOverdue,
 
     async get(id: string): Promise<ApprovalRecord | null> {
       await expireOverdue();
@@ -130,6 +134,7 @@ export function createApprovalStore(database: Db | Promise<Db> | (() => Promise<
 
     /** Mark a pending approval expired now (the run gave up waiting). */
     async expire(id: string): Promise<ApprovalRecord | null> {
+      if (!(await store.peek(id))) return null;
       return (await settle(id, "expired", null)) ?? store.peek(id);
     },
 

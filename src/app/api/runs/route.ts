@@ -1,13 +1,15 @@
 import { z } from "zod";
 import { newRunId, runAgent } from "@/lib/agent/orchestrator";
+import { shopRoute } from "@/lib/auth/session";
 import { getEnv } from "@/lib/env";
 import { clientIp, getRunLimiter, PUBLIC_RUN_LIMIT } from "@/lib/rate-limit";
 import { playRecording } from "@/lib/replay/player";
 import { loadRecording } from "@/lib/replay/store";
 import { matchScenario, SCENARIO_IDS } from "@/lib/scenarios";
 import { foldRunEvents } from "@/lib/run-reducer";
-import { getRunStore } from "@/lib/store/runs";
+import { listRuns } from "@/lib/store/runs";
 import { streamRun } from "@/lib/stream-run";
+import { currentShop } from "@/lib/tenant";
 
 export const runtime = "nodejs";
 // Vercel: the longest recording plays in about 37 s, and 60 s is allowed on every plan.
@@ -17,7 +19,7 @@ export const maxDuration = 60;
  * POST /api/runs { text, source } -> NDJSON stream of RunEvents (one JSON object per line).
  * The run keeps going if the browser disconnects (it may be waiting for an approval); the
  * page reattaches with GET /api/runs/:id?tail=1. Stop is explicit: POST /api/runs/:id/stop.
- * Every event is also appended to data/runs.json for /activity replay.
+ * Every event is also saved to the runs table for /activity replay.
  * AGENT_MODE=replay: the command is matched to a recorded live run (fixtures/runs/) and that
  * recording streams instead, labelled as recorded (run_started.replay). Not saved to history.
  * DEMO_PUBLIC=1 always replays (see lockForPublicDemo) and limits each IP to PUBLIC_RUN_LIMIT.
@@ -32,7 +34,7 @@ const BodySchema = z.object({
   scenario: z.enum(SCENARIO_IDS).optional(),
 });
 
-export async function POST(request: Request) {
+export const POST = shopRoute(async (request, _ctx, me) => {
   const env = getEnv();
   if (env.DEMO_PUBLIC) {
     const limited = getRunLimiter().hit(clientIp(request));
@@ -55,7 +57,7 @@ export async function POST(request: Request) {
 
   if (env.AGENT_MODE === "replay" || env.DEMO_PUBLIC) {
     // Recorded runs are not saved to history: Activity stays a record of real runs only.
-    const scenario = body.scenario ?? matchScenario(body.text, env.APPROVAL_THRESHOLD_INR);
+    const scenario = body.scenario ?? matchScenario(body.text, currentShop().approvalThresholdInr);
     if (!scenario) {
       return Response.json(
         { error: "Recorded mode mein sirf demo hukum chalte hain (invoice, inbox, late payments, refund, aaj ka hisaab). Neeche diye examples mein se chuno." },
@@ -72,11 +74,11 @@ export async function POST(request: Request) {
   }
 
   const runId = newRunId();
-  return streamRun(runId, (onEvent, signal) => runAgent({ text: body.text, source: body.source }, { runId, signal, onEvent }), true);
-}
+  return streamRun(runId, (onEvent, signal) => runAgent({ text: body.text, source: body.source, by: me.role }, { runId, signal, onEvent }), true);
+});
 
-export async function GET() {
-  const runs = await getRunStore().list();
+export const GET = shopRoute(async () => {
+  const runs = await listRuns();
   return Response.json({
     runs: runs.map((r) => {
       const view = foldRunEvents(r.events);
@@ -94,4 +96,4 @@ export async function GET() {
       };
     }),
   });
-}
+});

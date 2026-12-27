@@ -15,6 +15,13 @@
       "when": 1798317275408,
       "tag": "0001_collections",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798357109313,
+      "tag": "0002_shops",
+      "breakpoints": true
     }
   ]
 }

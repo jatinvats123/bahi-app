@@ -9,13 +9,17 @@ if [ "${SWYTCH_MODE:-mock}" = "live" ]; then
       *) echo "RAZORPAY_KEY_ID is not a test key (rzp_test_...). Bahi refuses live keys." >&2; exit 1 ;;
     esac
     # Stored encrypted in $HOME/.swytchcode on the volume. Reconnecting replaces it, so a rotated key works.
-    printf '%s\n%s\n' "$RAZORPAY_KEY_ID" "$RAZORPAY_KEY_SECRET" | swy auth connect razorpay --library payment_links
+    # For the first shop and the visitor demo. Every other shop connects its own in Settings.
+    for shop in owner guest; do
+      printf '%s\n%s\n' "$RAZORPAY_KEY_ID" "$RAZORPAY_KEY_SECRET" | swy auth connect razorpay --library payment_links --tenant "$shop"
+    done
   fi
   if [ -n "${TWILIO_ACCOUNT_SID:-}" ] && [ -n "${TWILIO_AUTH_TOKEN:-}" ]; then
-    printf '%s\n%s\n' "$TWILIO_ACCOUNT_SID" "$TWILIO_AUTH_TOKEN" | swy auth connect twilio --library whatsapp
+    printf '%s\n%s\n' "$TWILIO_ACCOUNT_SID" "$TWILIO_AUTH_TOKEN" | swy auth connect twilio --library whatsapp --tenant owner
   fi
   # Swytchcode stops every call while policies.json is invalid, so do not start with a bad file.
   npm run --silent policies:sync
+  npm run --silent shop -- refresh
 fi
 # The app never needs the secret itself.
 unset RAZORPAY_KEY_SECRET

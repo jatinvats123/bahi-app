@@ -4,25 +4,22 @@
  *                                     and check every decision against Bahi's local evaluator
  * npm run policies:sync -- --check    exit 1 if policies.json is out of date (no writes)
  *
- * Policies are generated from code (src/lib/guardrails/policies.ts) + .env.local thresholds +
- * the client directory, so the email allowlist never drifts from the clients file.
- * Re-run after changing APPROVAL_THRESHOLD_INR, REFUND_BLOCK_THRESHOLD_INR, DEMO_INR_PER_USD,
- * APPROVAL_MODE, fixtures/clients.json or data/clients.local.json.
- *
- * The live policies.json is gitignored because its allowlist encodes the real demo addresses
- * from data/clients.local.json. docs/policies.public.json is the same file generated from the
- * committed placeholder clients, for readers of the repo.
+ * The rules come from policies/india-smb, the limits and customer lists from the shops table. The
+ * running app writes the file again by itself when a shop changes something; this is for the start,
+ * after changing the environment, and for CI. The live file is gitignored because its allowlists
+ * encode real addresses. policies/india-smb/policies.json is the same set for one shop with
+ * placeholder customers, for others to reuse.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { flag, loadLocalEnv, table } from "./lib/env";
+import { flag, loadLocalEnv, openFirstShop, table } from "./lib/env";
 
 loadLocalEnv();
 
 const root = process.env.SWYTCHCODE_PROJECT_DIR || process.cwd();
 const policiesPath = path.join(root, ".swytchcode", "integrations", "policies.json");
-const publicPath = path.join(process.cwd(), "docs", "policies.public.json");
+const publicPath = path.join(process.cwd(), "policies", "india-smb", "policies.json");
 
 let bin = "swytchcode";
 
@@ -36,16 +33,21 @@ async function main() {
   const { buildPoliciesFile, evaluatePolicies, approvalStamp, POLICY_TARGETS } = await import("../src/lib/guardrails/policies");
   const { guardrailConfig } = await import("../src/lib/guardrails/config");
   const { getClients } = await import("../src/lib/fixtures");
+  const { getDb } = await import("../src/lib/db/client");
   const { buildRfc822, encodeBase64Url } = await import("../src/lib/integrations/gmail/parse");
   const { toPaypalMoney } = await import("../src/lib/integrations/money");
 
+  const { syncNiyam } = await import("../src/lib/guardrails/sync");
   const { resolveSwytchcodeBinary } = await import("../src/lib/swytch/transport");
   bin = resolveSwytchcodeBinary(process.env, root) ?? "swytchcode";
 
-  const cfg = guardrailConfig();
+  // Mock mode (CI) has the sample shop. A live install may have no shop yet, which is fine: nobody can write to anyone.
+  const db = process.env.SWYTCH_MODE === "live" ? await getDb() : (await openFirstShop()).db;
+  const shops = await guardrailConfig(db);
+  const json = `${JSON.stringify(buildPoliciesFile(shops), null, 2)}\n`;
+  const cfg = { ...shops, shops: undefined, allowedRecipients: getClients().map((c) => c.email), allowedNumbers: getClients().flatMap((c) => c.phone ?? []) };
   const file = buildPoliciesFile(cfg);
-  const json = `${JSON.stringify(file, null, 2)}\n`;
-  const publicJson = `${JSON.stringify(buildPoliciesFile({ ...cfg, allowedRecipients: getClients().map((c) => c.email), allowedNumbers: getClients().flatMap((c) => c.phone ?? []) }), null, 2)}\n`;
+  const publicJson = `${JSON.stringify(file, null, 2)}\n`;
 
   const current = existsSync(policiesPath) ? readFileSync(policiesPath, "utf8") : "";
   if (flag("check")) {
@@ -57,19 +59,23 @@ async function main() {
     return;
   }
 
-  writeFileSync(policiesPath, json);
+  await syncNiyam();
   writeFileSync(publicPath, publicJson);
-  console.log(`Wrote ${path.relative(process.cwd(), policiesPath)} (${file.policies.length} policies, ${cfg.allowedRecipients.length} allowed recipients, approval mode ${cfg.approvalMode}).`);
-  console.log(`Wrote ${path.relative(process.cwd(), publicPath)} (placeholder clients, safe to commit).`);
-
-  const v = swy(["policy", "validate"]);
-  console.log(v.out.trim());
-  if (v.code !== 0) {
+  const write = (text: string) => {
+    writeFileSync(policiesPath, text);
+    const v = swy(["policy", "validate"]);
+    console.log(v.out.trim());
+    if (v.code === 0) return;
     if (/operator "[a-z_]+" is not valid|unknown field|version/i.test(v.out)) console.error("These policies need swytchcode 2.28 or newer (check: swy --version). On Windows with Smart App Control use the Docker image: docker compose run --rm bahi npm run policies:sync");
     process.exit(1);
-  }
-
+  };
+  write(json);
+  console.log(`Wrote ${path.relative(process.cwd(), policiesPath)} (${file.policies.length} policies for ${shops.shops?.length ?? 0} shop(s), approval mode ${cfg.approvalMode}).`);
   if (!flag("probe")) return;
+
+  // A call for a shop stops at its connected account before any policy, also in a dry run. So the probe
+  // uses the one-shop file without a tenant; the $tenant rules are covered by the tests inside the file.
+  write(publicJson);
 
   // ---- probe: real kernel (dry run, no network) vs local evaluator
   const money = (inr: number, currency: "INR" | "USD") => toPaypalMoney(inr, { currency, inrPerUsd: cfg.inrPerUsd });
@@ -129,6 +135,7 @@ async function main() {
     }
     rows.push([c.name, c.expect, kernel, localName, ok ? "yes" : "NO"]);
   }
+  write(json);
   console.log(`\n${table(rows)}\n`);
   if (bad) {
     console.error(`${bad} probe case(s) disagree.`);
@@ -137,7 +144,10 @@ async function main() {
   console.log("Every probe decision matches between the Swytchcode kernel and Bahi's evaluator. No network calls were made (dry run).");
 }
 
-main().catch((e: unknown) => {
-  console.error(e instanceof Error ? e.message : e);
-  process.exit(1);
-});
+main().then(
+  () => process.exit(0),
+  (e: unknown) => {
+    console.error(e instanceof Error ? e.message : e);
+    process.exit(1);
+  },
+);

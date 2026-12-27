@@ -14,8 +14,8 @@ export const ClientSchema = z.object({
   id: z.string(),
   name: z.string(),
   contact: z.string(),
-  /** Contact email: where Gmail reminders go (demo: Gmail plus-aliases). */
-  email: z.email(),
+  /** Where invoices and reminders go. Empty when the shop only knows a phone number. */
+  email: z.email().or(z.literal("")),
   /** WhatsApp number with country code, "+919812345678". Without it reminders go by email. */
   phone: z.string().regex(/^\+[1-9]\d{7,14}$/).optional(),
   city: z.string(),
@@ -34,7 +34,7 @@ export const InvoiceSchema = z.object({
   id: z.string(),
   clientId: z.string(),
   clientName: z.string(),
-  clientEmail: z.email(),
+  clientEmail: z.email().or(z.literal("")),
   description: z.string(),
   amountInr: z.number().nonnegative(),
   /** Rupees received so far (part payments included). */

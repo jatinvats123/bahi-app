@@ -4,7 +4,8 @@ import type { Db } from "../db/client";
 import { customers, messages, replies, type ReplyRow } from "../db/schema";
 import { formatDateIST, formatINR } from "../format";
 import type { Integrations } from "../integrations/types";
-import { setDisputed, updateInvoice, type Workspace } from "../store/invoices";
+import { setDisputed, updateInvoice } from "../store/invoices";
+import { tenantId } from "../tenant";
 import { askOwner, billLine, closeDecisions, getBill, openBills, recordAction, type Bill } from "./books";
 import { classifyReply, CONFIDENT, type ReplyClass, type ReplyClassifier, type ReplyLabel } from "./classify";
 import { paidAtProvider, type PlanPart } from "./remind";
@@ -16,7 +17,6 @@ import { detectLanguage } from "./text";
 
 export interface IncomingReply {
   id: string;
-  workspace: Workspace;
   customerId: string;
   /** Known when the reply is in the thread of a message Bahi sent. */
   invoiceId?: string | null;
@@ -28,6 +28,8 @@ export interface IncomingReply {
 
 export const LABEL_NAME: Record<ReplyLabel, string> = { paid_claim: "Kehte hain paisa bhej diya", promise: "Payment ka wada", dispute: "Bill par vivaad", needs_time: "Samay chahiye", angry: "Naraz", other: "Kuch aur" };
 
+const ownReply = (id: string) => and(eq(replies.id, id), eq(replies.workspace, tenantId()));
+const ownCustomer = (id: string) => and(eq(customers.id, id), eq(customers.workspace, tenantId()));
 const day = (key: string) => formatDateIST(`${key}T12:00:00+05:30`);
 const quote = (t: string) => {
   const one = t.replace(/\s+/g, " ").trim();
@@ -37,29 +39,29 @@ const quote = (t: string) => {
 /** The bill a reply is about: the thread's, else the one Bahi last wrote about, else the oldest open one. */
 async function billFor(db: Db, r: IncomingReply): Promise<Bill | null> {
   if (r.invoiceId) return getBill(db, r.invoiceId);
-  const open = await openBills(db, r.workspace, r.customerId);
+  const open = await openBills(db, r.customerId);
   if (open.length < 2) return open[0] ?? null;
-  const [last] = await db.select().from(messages).where(and(eq(messages.customerId, r.customerId), eq(messages.direction, "out"), eq(messages.status, "sent"), isNotNull(messages.invoiceId))).orderBy(desc(messages.at)).limit(1);
+  const [last] = await db.select().from(messages).where(and(eq(messages.workspace, tenantId()), eq(messages.customerId, r.customerId), eq(messages.direction, "out"), eq(messages.status, "sent"), isNotNull(messages.invoiceId))).orderBy(desc(messages.at)).limit(1);
   return open.find((b) => b.inv.id === last?.invoiceId) ?? open[0]!;
 }
 
 export async function handleReply(db: Db, io: Integrations, r: IncomingReply, classifier?: ReplyClassifier): Promise<ReplyClass | null> {
-  const [seen] = await db.select().from(replies).where(eq(replies.id, r.id));
+  const [seen] = await db.select().from(replies).where(ownReply(r.id));
   if (seen?.handled) return null;
   const language = detectLanguage(r.text);
-  if (language) await db.update(customers).set({ language }).where(eq(customers.id, r.customerId));
+  if (language) await db.update(customers).set({ language }).where(ownCustomer(r.customerId));
 
   const bill = await billFor(db, r);
   const read = await classifyReply(r.text, { sentAt: r.at, classifier });
   if (r.doubtful) read.confidence = 0;
   const [made] = await db
     .insert(replies)
-    .values({ id: r.id, workspace: r.workspace, customerId: r.customerId, invoiceId: bill?.inv.id ?? null, text: r.text, receivedAt: r.at, model: read.model, label: read.label, promisedDate: read.promisedDate ?? null, amountPaise: read.amountPaise ?? null, confidence: read.confidence })
+    .values({ id: r.id, workspace: tenantId(), customerId: r.customerId, invoiceId: bill?.inv.id ?? null, text: r.text, receivedAt: r.at, model: read.model, label: read.label, promisedDate: read.promisedDate ?? null, amountPaise: read.amountPaise ?? null, confidence: read.confidence })
     .onConflictDoNothing()
     .returning();
   const row = made ?? seen;
   if (!row) return null;
-  const done = () => db.update(replies).set({ handled: true }).where(eq(replies.id, r.id));
+  const done = () => db.update(replies).set({ handled: true }).where(ownReply(r.id));
   if (read.confidence >= CONFIDENT) {
     await applyLabel(db, io, row, read);
     await done();
@@ -67,14 +69,14 @@ export async function handleReply(db: Db, io: Integrations, r: IncomingReply, cl
   }
   if (bill) await updateInvoice(db, bill.inv.id, { pauseReason: "unclear" });
   const who = bill ? billLine(bill) : (await nameOf(db, r.customerId));
-  await askOwner(db, { workspace: r.workspace, kind: "unclear_reply", key: `reply:${r.id}`, customerId: r.customerId, invoiceId: bill?.inv.id, replyId: r.id, title: `Jawab saaf nahi: ${who}`, detail: `"${quote(r.text)}"`, payload: { guess: read.label } });
-  await recordAction(db, { workspace: r.workspace, customerId: r.customerId, invoiceId: row.invoiceId }, { what: `Jawab samajh nahi aaya: ${who}`, trigger: `"${quote(r.text)}"`, rule: read.label === "promise" ? "Tareekh saaf na ho to aapse poocho" : `Bharosa ${Math.round(read.confidence * 100)}%, 75% se kam par aapse poocho`, result: "Aapse poocha, tab tak reminder ruke hain" });
+  await askOwner(db, { kind: "unclear_reply", key: `reply:${r.id}`, customerId: r.customerId, invoiceId: bill?.inv.id, replyId: r.id, title: `Jawab saaf nahi: ${who}`, detail: `"${quote(r.text)}"`, payload: { guess: read.label } });
+  await recordAction(db, { customerId: r.customerId, invoiceId: row.invoiceId }, { what: `Jawab samajh nahi aaya: ${who}`, trigger: `"${quote(r.text)}"`, rule: read.label === "promise" ? "Tareekh saaf na ho to aapse poocho" : `Bharosa ${Math.round(read.confidence * 100)}%, 75% se kam par aapse poocho`, result: "Aapse poocha, tab tak reminder ruke hain" });
   await done();
   return read;
 }
 
 async function nameOf(db: Db, customerId: string): Promise<string> {
-  return (await db.select({ name: customers.name }).from(customers).where(eq(customers.id, customerId)))[0]?.name ?? customerId;
+  return (await db.select({ name: customers.name }).from(customers).where(ownCustomer(customerId)))[0]?.name ?? customerId;
 }
 
 /** Two parts up to 20,000 rupees, three above, 15 days apart, first one in 3 days. */
@@ -87,7 +89,7 @@ export function suggestPlan(leftPaise: number, today: string): PlanPart[] {
 /** What each label is allowed to do. Called for a confident reading and for the owner's correction. */
 export async function applyLabel(db: Db, io: Integrations, reply: ReplyRow, c: ReplyClass, byOwner = false): Promise<void> {
   const bill = reply.invoiceId ? await getBill(db, reply.invoiceId) : null;
-  const ref = { workspace: reply.workspace as Workspace, customerId: reply.customerId, invoiceId: reply.invoiceId };
+  const ref = { customerId: reply.customerId, invoiceId: reply.invoiceId };
   const name = bill?.customer.name ?? (await nameOf(db, reply.customerId));
   const who = bill ? billLine(bill) : name;
   const open = bill && (bill.inv.status === "sent" || bill.inv.status === "part_paid");
@@ -96,7 +98,7 @@ export async function applyLabel(db: Db, io: Integrations, reply: ReplyRow, c: R
 
   // Asking to be left alone or disputing goes for the whole customer, even with no open bill.
   if (c.label === "angry" || c.label === "dispute") {
-    await db.update(customers).set({ pauseReason: c.label }).where(eq(customers.id, reply.customerId));
+    await db.update(customers).set({ pauseReason: c.label }).where(ownCustomer(reply.customerId));
     if (c.label === "dispute" && open) await setDisputed(db, bill.inv.id, true);
     await askOwner(db, {
       ...ref,
@@ -140,7 +142,7 @@ export async function applyLabel(db: Db, io: Integrations, reply: ReplyRow, c: R
 
 /** The owner says what a reply really meant. Kept as labelled data; undoes what the first reading did. */
 export async function correctReply(db: Db, io: Integrations, replyId: string, label: ReplyLabel, date: string | null): Promise<boolean> {
-  const [row] = await db.update(replies).set({ correctedLabel: label, correctedDate: date, correctedAt: new Date() }).where(eq(replies.id, replyId)).returning();
+  const [row] = await db.update(replies).set({ correctedLabel: label, correctedDate: date, correctedAt: new Date() }).where(ownReply(replyId)).returning();
   if (!row) return false;
   await closeDecisions(db, { replyId }, `label: ${label}`);
   if (row.label === "dispute" || row.label === "angry") await clearCustomerPause(db, row.customerId, row.invoiceId);
@@ -151,6 +153,6 @@ export async function correctReply(db: Db, io: Integrations, replyId: string, la
 }
 
 export async function clearCustomerPause(db: Db, customerId: string, invoiceId: string | null): Promise<void> {
-  await db.update(customers).set({ pauseReason: null }).where(eq(customers.id, customerId));
+  await db.update(customers).set({ pauseReason: null }).where(ownCustomer(customerId));
   if (invoiceId) await setDisputed(db, invoiceId, false);
 }

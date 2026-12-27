@@ -1,24 +1,21 @@
-import { CurrencyInrIcon, EnvelopeSimpleIcon, KanbanIcon, NotebookIcon, PaypalLogoIcon, SlackLogoIcon, WhatsappLogoIcon } from "@phosphor-icons/react/ssr";
+import { BookOpenTextIcon, CurrencyInrIcon, EnvelopeSimpleIcon, KanbanIcon, NotebookIcon, PaypalLogoIcon, SlackLogoIcon, WhatsappLogoIcon } from "@phosphor-icons/react/ssr";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { connection } from "next/server";
-import { AuditTable, type AuditFilters } from "@/components/activity/AuditTable";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { Chip } from "@/components/ui/Chip";
 import { Stamp } from "@/components/ui/Stamp";
+import { shopPage } from "@/lib/auth/session";
 import { getRunHistory } from "@/lib/data";
-import { getEnv } from "@/lib/env";
-import { loadAudit } from "@/lib/guardrails/audit";
-import { swytchcodeText } from "@/lib/swytch/runtime";
 import type { Integration, RunEvent } from "@/lib/events";
 import { dayLabelIST, formatDuration, formatTimeIST, istDateKey } from "@/lib/format";
 import type { RunRecord } from "@/lib/run-record";
 import { foldRunEvents } from "@/lib/run-reducer";
 import { INTEGRATION_LABEL } from "@/lib/verbs";
+import { getT } from "@/lib/i18n/server";
 
 export const metadata: Metadata = { title: "Activity" };
 
-const ICON = { razorpay: CurrencyInrIcon, paypal: PaypalLogoIcon, gmail: EnvelopeSimpleIcon, slack: SlackLogoIcon, notion: NotebookIcon, twilio: WhatsappLogoIcon, jira: KanbanIcon } as const;
+const ICON = { niyam: BookOpenTextIcon, razorpay: CurrencyInrIcon, paypal: PaypalLogoIcon, gmail: EnvelopeSimpleIcon, slack: SlackLogoIcon, notion: NotebookIcon, twilio: WhatsappLogoIcon, jira: KanbanIcon } as const;
 
 const STATUS_TEXT: Record<RunRecord["status"], string> = {
   running: "Chal raha tha",
@@ -60,7 +57,8 @@ function eventSummary(e: RunEvent): string {
   }
 }
 
-function RunRow({ run }: { run: RunRecord }) {
+async function RunRow({ run }: { run: RunRecord }) {
+  const t = await getT();
   const view = foldRunEvents(run.events);
   const integrations = [...new Set(run.events.flatMap((e) => (e.type === "tool_call" ? [e.integration] : [])))] as Integration[];
   const toolCalls = run.events.filter((e) => e.type === "tool_call").length;
@@ -101,15 +99,15 @@ function RunRow({ run }: { run: RunRecord }) {
               </Chip>
             );
           })}
-          <Chip mono>{toolCalls} tool calls</Chip>
+          <Chip mono>{toolCalls} {t("tool calls")}</Chip>
           {duration !== null ? <Chip mono>{formatDuration(duration)}</Chip> : null}
-          {view.guardFlagged ? <Chip tone="blocked">Guard flagged</Chip> : null}
-          {run.mode === "mock" ? <Chip tone="pending">Mock</Chip> : null}
+          {view.guardFlagged ? <Chip tone="blocked">{t("Guard flagged")}</Chip> : null}
+          {run.mode === "mock" ? <Chip tone="pending">{t("Mock")}</Chip> : null}
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
           <Link href={`/activity/${encodeURIComponent(run.runId)}`} className="rounded text-[13px] font-semibold text-bahi-ink underline-offset-4 hover:underline">
-            Replay dekho
+            {t("Replay dekho")}
           </Link>
         </div>
 
@@ -118,17 +116,17 @@ function RunRow({ run }: { run: RunRecord }) {
             <span className="transition-transform group-open:rotate-90" aria-hidden>
               &rsaquo;
             </span>
-            Technical detail ({run.events.length} events)
+            {t("Technical detail (")}{run.events.length} {t("events)")}
           </summary>
           <div className="mt-2 overflow-x-auto rounded-bahi border border-rule bg-paper-raised">
             <table className="w-full text-left text-[12px]">
-              <caption className="sr-only">Events for {run.runId}</caption>
+              <caption className="sr-only">{t("Events for")} {run.runId}</caption>
               <thead>
                 <tr className="border-b border-rule text-ink-soft">
-                  <th scope="col" className="px-3 py-2 font-semibold">seq</th>
-                  <th scope="col" className="px-3 py-2 font-semibold">time</th>
-                  <th scope="col" className="px-3 py-2 font-semibold">type</th>
-                  <th scope="col" className="px-3 py-2 font-semibold">detail</th>
+                  <th scope="col" className="px-3 py-2 font-semibold">{t("seq")}</th>
+                  <th scope="col" className="px-3 py-2 font-semibold">{t("time")}</th>
+                  <th scope="col" className="px-3 py-2 font-semibold">{t("type")}</th>
+                  <th scope="col" className="px-3 py-2 font-semibold">{t("detail")}</th>
                 </tr>
               </thead>
               <tbody className="num">
@@ -150,95 +148,49 @@ function RunRow({ run }: { run: RunRecord }) {
   );
 }
 
-const INTEGRATION_FILTERS = ["razorpay", "paypal", "gmail", "slack", "notion"] as const;
-const DECISION_FILTERS = ["allowed", "approval", "blocked", "failed"] as const;
+export default function ActivityPage() {
+  return shopPage(async () => {
+    const t = await getT();
+    const now = new Date();
+    const { source, runs } = await getRunHistory(now);
 
-function pick<T extends string>(value: string | string[] | undefined, allowed: readonly T[]): T | "all" {
-  const v = Array.isArray(value) ? value[0] : value;
-  return v && (allowed as readonly string[]).includes(v) ? (v as T) : "all";
-}
+    const groups = new Map<string, RunRecord[]>();
+    for (const run of runs) {
+      const key = istDateKey(run.startedAt);
+      groups.set(key, [...(groups.get(key) ?? []), run]);
+    }
 
-function Tabs({ tab }: { tab: "runs" | "audit" }) {
-  const item = (id: "runs" | "audit", label: string, to: string) => (
-    <Link
-      href={to}
-      aria-current={tab === id ? "page" : undefined}
-      className={`-mb-px border-b-2 px-1 pb-2 text-[15px] font-semibold transition-colors ${tab === id ? "border-bahi text-ink" : "border-transparent text-ink-soft hover:text-ink"}`}
-    >
-      {label}
-    </Link>
-  );
-  return (
-    <nav aria-label="Activity views" className="after-margin mb-6 flex gap-6 border-b border-rule">
-      {item("runs", "Runs", "/activity")}
-      {item("audit", "Audit", "/activity?tab=audit")}
-    </nav>
-  );
-}
-
-export default async function ActivityPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await connection();
-  const params = await searchParams;
-  const tab = params.tab === "audit" ? "audit" : "runs";
-  const now = new Date();
-  const { source, runs } = await getRunHistory(now);
-
-  if (tab === "audit") {
-    const filters: AuditFilters = { integration: pick(params.integration, INTEGRATION_FILTERS), decision: pick(params.decision, DECISION_FILTERS) };
-    const env = getEnv();
-    const audit = await loadAudit({
-      projectDir: env.SWYTCHCODE_PROJECT_DIR ?? process.cwd(),
-      runs: source === "live" ? runs : [],
-      // Public demo: the Swytchcode CLI never starts and the owner's own audit log stays private.
-      swytchcode: !env.DEMO_PUBLIC,
-      policyCli: async () => (await swytchcodeText(["audit", "policy", "--json", "-n", "200"])).stdout,
-    });
     return (
       <div className="pb-16">
-        <PageHeader title="Activity" lead="Swytchcode ka audit: har call, har policy faisla, har approval." />
-        <Tabs tab="audit" />
-        <AuditTable rows={audit.rows} filters={filters} note={audit.note} swytchcodeAvailable={audit.swytchcodeAvailable} />
+        <PageHeader
+          title={t("Activity")}
+          lead={t("Har run ka poora record: kya samjha, kaunsa tool chala, policy ne kya kaha, aur nateeja.")}
+        />
+
+        {source === "fixtures" ? (
+          <p className="after-margin -mt-2 mb-6 text-[13px] text-pending-ink">{t("Ye sample runs hain (mock data). Command page se pehla kaam do; har run yahan save hoga.")}</p>
+        ) : null}
+
+        {runs.length === 0 ? (
+          <div className="after-margin">
+            <p className="font-serif text-lg text-ink">{t("Abhi tak koi run nahi.")}</p>
+            <p className="mt-1 text-sm text-ink-soft">{t("Command page se pehla kaam do. Har kadam yahan likha jayega.")}</p>
+          </div>
+        ) : (
+          [...groups.entries()].map(([key, dayRuns]) => (
+            <section key={key} aria-labelledby={`day-${key}`} className="mb-8">
+              <h2 id={`day-${key}`} className="after-margin pb-2 font-serif text-[20px] font-medium text-ink">
+                {dayLabelIST(dayRuns[0]?.startedAt ?? now, now)}
+              </h2>
+              <ol className="max-w-[calc(980px+var(--margin-x))] border-t border-ink/70">
+                {dayRuns.map((run) => (
+                  <RunRow key={run.runId} run={run} />
+                ))}
+              </ol>
+            </section>
+          ))
+        )}
       </div>
     );
-  }
-
-  const groups = new Map<string, RunRecord[]>();
-  for (const run of runs) {
-    const key = istDateKey(run.startedAt);
-    groups.set(key, [...(groups.get(key) ?? []), run]);
-  }
-
-  return (
-    <div className="pb-16">
-      <PageHeader
-        title="Activity"
-        lead="Har run ka poora record: kya samjha, kaunsa tool chala, policy ne kya kaha, aur nateeja."
-      />
-      <Tabs tab="runs" />
-
-      {source === "fixtures" ? (
-        <p className="after-margin -mt-2 mb-6 text-[13px] text-pending-ink">Ye sample runs hain (mock data). Command page se pehla kaam do; har run yahan save hoga.</p>
-      ) : null}
-
-      {runs.length === 0 ? (
-        <div className="after-margin">
-          <p className="font-serif text-lg text-ink">Abhi tak koi run nahi.</p>
-          <p className="mt-1 text-sm text-ink-soft">Command page se pehla kaam do. Har kadam yahan likha jayega.</p>
-        </div>
-      ) : (
-        [...groups.entries()].map(([key, dayRuns]) => (
-          <section key={key} aria-labelledby={`day-${key}`} className="mb-8">
-            <h2 id={`day-${key}`} className="after-margin pb-2 font-serif text-[20px] font-medium text-ink">
-              {dayLabelIST(dayRuns[0]?.startedAt ?? now, now)}
-            </h2>
-            <ol className="max-w-[calc(980px+var(--margin-x))] border-t border-ink/70">
-              {dayRuns.map((run) => (
-                <RunRow key={run.runId} run={run} />
-              ))}
-            </ol>
-          </section>
-        ))
-      )}
-    </div>
-  );
+  });
 }

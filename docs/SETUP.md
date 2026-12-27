@@ -19,7 +19,7 @@ Control policy has blocked this file"). Run Bahi in Docker instead (section 0b);
 
 1. https://dashboard.razorpay.com, switch to **Test mode**, then **Account & Settings > API keys > Generate test key**.
    The key id starts with `rzp_test_`. Bahi refuses any other.
-2. `swy auth connect razorpay --library payment_links`: user name = key id, password = key secret. Docker does this for you.
+2. `swy auth connect razorpay --library payment_links --tenant owner`: user name = key id, password = key secret. Docker does this for you.
 3. **Account & Settings > Webhooks > Add**: URL `https://<your host>/api/webhooks/razorpay`, a secret of your own (same
    value in `RAZORPAY_WEBHOOK_SECRET`), events `payment_link.paid`, `payment_link.partially_paid`, `payment_link.cancelled`.
    On a laptop the URL needs a tunnel, because Razorpay must be able to reach it. Use zrok, which Razorpay's docs recommend:
@@ -37,7 +37,7 @@ The four calls (create, find, fetch, cancel a link, and refund) are a hand-writt
 ## 0a2. WhatsApp (Twilio, optional)
 
 1. Twilio console: copy the Account SID and Auth Token. For testing, open Messaging > Try it out > WhatsApp sandbox and join it from each phone.
-2. Fill `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM` and `OWNER_WHATSAPP`. Docker connects Swytchcode for you; otherwise run `swy auth connect twilio --library whatsapp` (user name = SID, password = token).
+2. Fill `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM` and `OWNER_WHATSAPP`. Docker connects Swytchcode for you; otherwise run `swy auth connect twilio --library whatsapp --tenant owner` (user name = SID, password = token).
 3. "When a message comes in": POST to `<BAHI_PUBLIC_URL>/api/webhooks/twilio`. The address must match `BAHI_PUBLIC_URL` exactly.
 4. Add `"phone": "+91..."` to clients in `data/clients.local.json`, then `npm run policies:sync`.
 5. Outside WhatsApp's 24-hour window an approved template is needed (`TWILIO_REMINDER_TEMPLATE_SID`). Without one, those reminders go by email.
@@ -47,14 +47,31 @@ The four calls (create, find, fetch, cancel a link, and refund) are a hand-writt
 ```powershell
 copy .env.example .env      # fill in the Docker, Razorpay and model sections
 docker compose up -d --build
-docker compose exec bahi swy auth status
 ```
+
+## 0c. Accounts and shops
+
+Everyone signs up at `/login` and gets their own shop. Every Swytchcode call names the shop (`--tenant`), so it uses that shop's own
+accounts and never yours.
+
+- **Your books from before accounts** belong to the first shop. Sign up, then take it over once:
+
+  ```powershell
+  docker compose exec bahi npm run shop -- claim you@example.com
+  ```
+
+- **Accounts connected before this version** (without `--tenant`) are not used any more. Connect Razorpay, Gmail and Slack in Settings.
+  Docker connects the Razorpay key from `.env` for the first shop and the visitor demo.
+- **Someone forgot their password** (Bahi sends no emails itself): `npm run shop -- password them@example.com` prints a new one.
+- **How many shops may connect accounts** depends on your Swytchcode plan: 10 on Free, 1,000 on Pro. Set `SWYTCHCODE_PLAN`.
+- **Payments marked by themselves:** each shop's Settings page shows its own webhook address and secret for Razorpay.
+- **Without `DATABASE_URL`** the embedded database allows one process, so stop Bahi before `npm run shop`.
 
 Postgres and `/data` (Swytchcode credentials, sign-in, run history) are volumes, so they survive restarts. Put HTTPS in
 front before making it public. OAuth providers (Gmail, Slack, Notion): `docker compose exec bahi swy auth connect gmail --json`
-prints the link to open.
+prints the link to open; it is easier in Settings.
 
-For the visitor demo set `LIVE_GUEST=1` and `OWNER_PASSWORD`. Visitors land on `/live`; every other page asks for the password.
+For the visitor demo set `LIVE_GUEST=1`. Visitors land on `/live`; every other page needs a sign-in.
 
 The repo already contains `.swytchcode/` (enabled tools, integration bundles, manifest). If the bundles are
 missing (fresh clone without them), run `swy bootstrap`.
@@ -87,7 +104,7 @@ pin and the Razorpay test key. Re-run it after `swy get`, `swy sync` or `swy boo
 
 ## 3. Gmail
 
-`swy auth connect Gmail`, then sign in with the Google account whose inbox Bahi should read (put that address
+Connect it in Settings (or `swy auth connect gmail --tenant owner`), then sign in with the Google account whose inbox Bahi should read (put that address
 in `BUSINESS_EMAIL`) and allow the requested Gmail access.
 
 Client contact emails can be plus-aliases of that inbox, e.g. `you+sharma@gmail.com`, so reminders land in your
@@ -97,7 +114,7 @@ own mailbox.
 
 1. In your Slack workspace create channels `#bahi-ops` and `#approvals` (optional: `#bahi-alerts`, then set
    `SLACK_ALERTS_CHANNEL=bahi-alerts`).
-2. `swy auth connect Slack`, pick that workspace, allow.
+2. Connect it in Settings (or `swy auth connect slack --tenant owner`), pick that workspace, allow.
 3. Public channels are joined automatically on the first post. For a private channel, invite the app:
    `/invite @<app name>` in the channel.
 
@@ -110,7 +127,7 @@ https://app.swytchcode.com > Settings > Workspaces > HITL Notifications. That is
 2. Inside it type `/database`, choose **Database - Inline**, and name it exactly **Bahi Ledger**. Leave it
    empty. (Swytchcode's Notion tools can edit a database schema but cannot create a database, so this one
    click is manual.)
-3. `swy auth connect Notion` and, on the page picker, share the **Bahi** page.
+3. `swy auth connect notion --tenant owner` and, on the page picker, share the **Bahi** page.
 4. `npm run setup:notion` finds the database, sets the exact schema (Client, Client Email, Amount INR,
    Description, Invoice ID, Invoice URL, Status, Issued, Due, Last reminder, Intent key) and prints
    `NOTION_LEDGER_DATABASE_ID` and `NOTION_LEDGER_DATA_SOURCE_ID` for `.env.local`. Safe to re-run.
@@ -143,7 +160,7 @@ NOTION_LEDGER_DATA_SOURCE_ID=...     # from npm run setup:notion
 swy auth status                      # the ones you use are connected
 npm run smoke:swytch                 # all green, posts "Bahi smoke test ok" to #bahi-ops
 npm run smoke:swytch -- --write      # also creates one PayPal draft invoice and deletes it
-npm run seed:gmail -- --apply        # optional: puts the S3 demo emails in the inbox
+npm run seed:inbox                   # optional: puts the S3 demo emails in the inbox
 npm run dev                          # Settings page shows the same checks live
 ```
 

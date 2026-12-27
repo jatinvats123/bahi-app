@@ -4,11 +4,13 @@ import { getEnv } from "../env";
 import type { RunEventDraft } from "../events";
 import { isApprovalGate } from "../guardrails/policies";
 import { stopProblem } from "../guardrails/stop";
+import { setConnection } from "../store/connections";
+import { currentShop, tenantId } from "../tenant";
 import { INTEGRATION_LABEL } from "../verbs";
 import { ownerMessage, statusFromError, unwrapKernelOutput, type ExecError, type ExecStatus } from "./errors";
 import { loadSwytchProject, paypalEndpointProblem, policiesTargeting, type SwytchProject } from "./project";
 import { toolById } from "./tools";
-import { resolveSwytchcodeBinary, runCli, runCliText, runSdk, type TransportName, type TransportRequest, type TransportResponse } from "./transport";
+import { resolveSwytchcodeBinary, runCli, runCliText, type TransportRequest, type TransportResponse } from "./transport";
 
 /**
  * The one door to the outside world. Every Razorpay, PayPal, Gmail, Slack and
@@ -20,7 +22,7 @@ import { resolveSwytchcodeBinary, runCli, runCliText, runSdk, type TransportName
  * approval and tool_result RunEvents for the live console.
  */
 
-/** Kernel stdin shape (see @swytchcode/runtime ExecArgs): body, path/query params, extra headers. */
+/** Kernel stdin shape: body, path/query params, extra headers. */
 export interface ExecInput {
   body?: unknown;
   params?: Record<string, string | number | boolean>;
@@ -46,8 +48,6 @@ export interface ExecOptions {
   callId?: string;
   /** Human summary of the input for the timeline. Never put secrets here. */
   inputSummary?: string;
-  /** Override the configured transport (tests, smoke comparisons). */
-  transport?: TransportName;
   /**
    * Check the provider response before the call counts as a success (e.g. Slack's
    * HTTP 200 {"ok": false}). Return an ExecError to turn it into a failure.
@@ -56,9 +56,9 @@ export interface ExecOptions {
 }
 
 export type ExecResult<T = unknown> =
-  | { ok: true; status: "done"; data: T; ms: number; callId: string; transport: TransportName }
+  | { ok: true; status: "done"; data: T; ms: number; callId: string }
   /** status "waiting" means held for a person: do not retry it and do not report it as an error. */
-  | { ok: false; status: Exclude<ExecStatus, "done">; error: ExecError; ms: number; callId: string; transport: TransportName };
+  | { ok: false; status: Exclude<ExecStatus, "done">; error: ExecError; ms: number; callId: string };
 
 /** DEMO_PUBLIC=1 never reaches the outside: no Swytchcode CLI is started, no provider is called. */
 const PUBLIC_DEMO_BLOCK: ExecError = { kind: "policy_blocked", policyId: "bahi-public-demo", message: "Public demo: Bahi makes no live calls." };
@@ -66,17 +66,12 @@ const PUBLIC_DEMO_BLOCK: ExecError = { kind: "policy_blocked", policyId: "bahi-p
 interface RuntimeConfig {
   dir: string;
   bin: string | null;
-  transport: TransportName;
   timeoutMs: number;
   approvalsChannel: string;
 }
 
 class SwytchcodeRuntime {
   constructor(private readonly config: RuntimeConfig) {}
-
-  get transport(): TransportName {
-    return this.config.transport;
-  }
 
   get binary(): string | null {
     return this.config.bin;
@@ -94,7 +89,6 @@ class SwytchcodeRuntime {
     const def = toolById(tool);
     const integration = def?.integration;
     const callId = opts.callId ?? `c_${randomUUID().slice(0, 8)}`;
-    const transport = opts.transport ?? this.config.transport;
     const emit = opts.onEvent;
     const started = performance.now();
     const elapsed = () => Math.round(performance.now() - started);
@@ -117,10 +111,10 @@ class SwytchcodeRuntime {
           // The caller (the approval desk) emits the approval events and, once decided, the result.
           emit({ type: "policy", callId, decision: "approval_required", policyId: error.policyId ?? "unknown", message: error.message, exitCode: error.exitCode ?? null });
         } else {
-          emit({ type: "tool_result", callId, ok: false, summary: ownerMessage(error, INTEGRATION_LABEL[integration]), ms, retries: 0 });
+          emit({ type: "tool_result", callId, ok: false, summary: ownerMessage(error, INTEGRATION_LABEL[integration]), ms, retries: 0, ...(error.kind === "not_connected" ? { connect: true } : {}) });
         }
       }
-      return { ok: false, status: statusFromError(error) as Exclude<ExecStatus, "done">, error, ms, callId, transport };
+      return { ok: false, status: statusFromError(error) as Exclude<ExecStatus, "done">, error, ms, callId };
     };
 
     // Public demo: mock adapters never come here; this is the backstop.
@@ -146,17 +140,22 @@ class SwytchcodeRuntime {
       timeoutMs: opts.timeoutMs ?? this.config.timeoutMs,
       dryRun: opts.dryRun === true,
       bin: this.config.bin,
+      tenant: currentShop().id,
+      tenantLabel: currentShop().name,
     };
     // The last thing before the call leaves: has the owner pressed stop?
     const stopped = opts.dryRun ? null : await stopProblem(def);
     if (stopped) return fail(stopped);
     let res: TransportResponse;
     try {
-      res = transport === "sdk" ? await runSdk(req) : await runCli(req);
+      res = await runCli(req);
     } catch (e) {
       res = { ok: false, stderr: "", error: { kind: "unknown", message: e instanceof Error ? e.message : String(e) } };
     }
-    if (!res.ok) return fail(res.error);
+    if (!res.ok) {
+      if (res.error.kind === "not_connected" && integration) await setConnection(integration, "none").catch(() => undefined);
+      return fail(res.error);
+    }
     const unwrapped = unwrapKernelOutput(res.data);
     if (!unwrapped.ok) return fail(unwrapped.error);
     tap?.({ tool, input, data: unwrapped.data });
@@ -171,7 +170,7 @@ class SwytchcodeRuntime {
       }
       emit({ type: "tool_result", callId, ok: true, summary: def?.done ?? "Ho gaya", ms, retries: 0 });
     }
-    return { ok: true, status: "done", data: unwrapped.data as T, ms, callId, transport };
+    return { ok: true, status: "done", data: unwrapped.data as T, ms, callId };
   }
 }
 
@@ -209,7 +208,6 @@ export function getSwytchRuntime(): SwytchcodeRuntime {
     runtime = new SwytchcodeRuntime({
       dir,
       bin: resolveSwytchcodeBinary(process.env, dir),
-      transport: env.SWYTCH_TRANSPORT,
       timeoutMs: env.SWYTCH_TIMEOUT_MS,
       approvalsChannel: env.SLACK_APPROVALS_CHANNEL,
     });
@@ -221,7 +219,7 @@ export function getSwytchRuntime(): SwytchcodeRuntime {
 export async function explainTool(tool: string, input: ExecInput = {}): Promise<ExplainResult> {
   if (getEnv().DEMO_PUBLIC) return { ok: false, error: PUBLIC_DEMO_BLOCK.message };
   const rt = getSwytchRuntime();
-  const r = await runCliText({ bin: rt.binary, args: ["exec", tool, "--stdin", "--explain"], cwd: rt.dir, stdin: JSON.stringify(input), timeoutMs: 20_000 });
+  const r = await runCliText({ bin: rt.binary, args: ["exec", tool, "--stdin", "--explain", "--tenant", tenantId()], cwd: rt.dir, stdin: JSON.stringify(input), timeoutMs: 20_000 });
   // swytchcode 2.23.5 prints the explanation on stderr, next to its log lines.
   const parsed = parseExplainOutput(`${r.stdout}\n${r.stderr}`);
   if (r.code === 0 && parsed.endpoint) return { ok: true, ...parsed };
@@ -229,11 +227,11 @@ export async function explainTool(tool: string, input: ExecInput = {}): Promise<
   return { ok: false, error: policy ? `blocked by policy ${policy}` : (r.error ?? `explain exited with ${String(r.code)}`) };
 }
 
-/** Run a read-only swytchcode subcommand in the project folder (audit, policy list). */
-export function swytchcodeText(args: string[], timeoutMs = 20_000): Promise<{ code: number | null; stdout: string; stderr: string; error?: string }> {
+/** Run another swytchcode subcommand in the project folder (audit, auth). */
+export function swytchcodeText(args: string[], timeoutMs = 20_000, stdin?: string): Promise<{ code: number | null; stdout: string; stderr: string; error?: string }> {
   if (getEnv().DEMO_PUBLIC) return Promise.resolve({ code: null, stdout: "", stderr: "", error: PUBLIC_DEMO_BLOCK.message });
   const rt = getSwytchRuntime();
-  return runCliText({ bin: rt.binary, args, cwd: rt.dir, timeoutMs });
+  return runCliText({ bin: rt.binary, args, cwd: rt.dir, timeoutMs, stdin });
 }
 
 /** Execute one Swytchcode tool. See SwytchcodeRuntime.execute. */

@@ -1,6 +1,7 @@
+import { shopRoute } from "@/lib/auth/session";
 import { toNdjsonLine, type RunEvent } from "@/lib/events";
 import { getRunBus } from "@/lib/store/run-bus";
-import { getRunStore } from "@/lib/store/runs";
+import { getRunRecord } from "@/lib/store/runs";
 
 export const runtime = "nodejs";
 // Vercel: a reattached recording ends within about 37 s (see POST /api/runs).
@@ -11,11 +12,11 @@ export const maxDuration = 60;
  * GET /api/runs/:id?tail=1 -> NDJSON: the events so far, then live events until the run ends
  * (reattach after a disconnect). A run that is not live here is sent from the store and closed.
  */
-export async function GET(request: Request, ctx: { params: Promise<{ id: string }> }) {
+export const GET = shopRoute<{ params: Promise<{ id: string }> }>(async (request, ctx) => {
   const { id } = await ctx.params;
   const tail = new URL(request.url).searchParams.get("tail") === "1";
   if (!tail) {
-    const run = await getRunStore().get(id);
+    const run = await getRunRecord(id);
     if (!run) return Response.json({ error: "Yeh run nahi mila" }, { status: 404 });
     return Response.json(run);
   }
@@ -46,7 +47,7 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
         if (live.done) close();
         return;
       }
-      const stored = await getRunStore().get(id);
+      const stored = await getRunRecord(id);
       for (const e of stored?.events ?? []) send(e);
       close();
     },
@@ -55,4 +56,4 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
     },
   });
   return new Response(stream, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store, no-transform", "x-accel-buffering": "no" } });
-}
+});

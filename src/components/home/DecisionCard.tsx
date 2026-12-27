@@ -6,6 +6,7 @@ import { Chip } from "@/components/ui/Chip";
 import { formatDateIST, formatINR } from "@/lib/format";
 import type { HomeData } from "@/lib/collect/home";
 import { post } from "./post";
+import { useT } from "@/lib/i18n/client";
 
 type Decision = HomeData["decisions"][number];
 type ClientName = { id: string; name: string };
@@ -44,6 +45,7 @@ interface DraftPayload {
 
 /** A photo or voice note as a draft. The button says exactly what will be sent. */
 function DraftForm({ d, clients, busy, send }: { d: DraftPayload; clients: ClientName[]; busy: boolean; send: (a: unknown) => void }) {
+  const t = useT();
   const [v, setV] = useState({ clientId: d.clientId ?? "", amount: d.amountInr ? String(d.amountInr) : "", description: d.description, dueOn: d.dueOn });
   const [touched, setTouched] = useState<string[]>([]);
   const set = (key: keyof typeof v, name: string, value: string) => {
@@ -56,7 +58,7 @@ function DraftForm({ d, clients, busy, send }: { d: DraftPayload; clients: Clien
   const label = (name: string, text: string) => (
     <span className="mb-1 flex items-center gap-1.5 text-[12.5px] font-semibold text-ink-soft">
       {text}
-      {d.uncertain.includes(name) && !touched.includes(name) ? <Chip tone="pending">Pakka karein</Chip> : null}
+      {d.uncertain.includes(name) && !touched.includes(name) ? <Chip tone="pending">{t("Pakka karein")}</Chip> : null}
     </span>
   );
   return (
@@ -66,7 +68,7 @@ function DraftForm({ d, clients, busy, send }: { d: DraftPayload; clients: Clien
         <label className="block">
           {label("client", "Client")}
           <select className={field} value={v.clientId} onChange={(e) => set("clientId", "client", e.target.value)}>
-            <option value="">{d.clientSaid ? `"${d.clientSaid}" list mein nahi` : "Client chunein"}</option>
+            <option value="">{d.clientSaid ? t("\"{clientSaid}\" list mein nahi", { clientSaid: d.clientSaid }) : t("Client chunein")}</option>
             {clients.map((c) => (
               <option key={c.id} value={c.id}>{c.name}</option>
             ))}
@@ -86,25 +88,26 @@ function DraftForm({ d, clients, busy, send }: { d: DraftPayload; clients: Clien
         </label>
       </div>
       <p className="mt-3 font-serif text-[15.5px] text-ink" aria-live="polite">
-        {ready ? `${client.name}, ${formatINR(amount)}, due ${day(v.dueOn)}. Bhej doon?` : "Client, amount aur due date poore karein."}
+        {ready ? t("{name}, {v2}, due {v3}. Bhej doon?", { name: client.name, v2: formatINR(amount), v3: day(v.dueOn) }) : t("Client, amount aur due date poore karein.")}
       </p>
       <div className="mt-2.5 flex flex-wrap gap-2">
-        <Button size="sm" variant="primary" disabled={busy || !ready} onClick={() => send({ answer: "yes", draft: { clientId: v.clientId, amountInr: amount, description: v.description, dueOn: v.dueOn } })}>Haan, bhejo</Button>
-        <Button size="sm" disabled={busy} onClick={() => send({ answer: "no" })}>Hata do</Button>
+        <Button size="sm" variant="primary" disabled={busy || !ready} onClick={() => send({ answer: "yes", draft: { clientId: v.clientId, amountInr: amount, description: v.description, dueOn: v.dueOn } })}>{t("Haan, bhejo")}</Button>
+        <Button size="sm" disabled={busy} onClick={() => send({ answer: "no" })}>{t("Hata do")}</Button>
       </div>
     </div>
   );
 }
 
 export function LabelForm({ busy, send, initial = "" }: { busy: boolean; send: (a: { label: string; date?: string }) => void; initial?: string }) {
+  const t = useT();
   const [label, setLabel] = useState(initial);
   const [date, setDate] = useState("");
   return (
     <div className="mt-3 flex flex-wrap items-end gap-2">
       <label className="block min-w-[180px] flex-1">
-        <span className="mb-1 block text-[12.5px] font-semibold text-ink-soft">Matlab kya tha?</span>
+        <span className="mb-1 block text-[12.5px] font-semibold text-ink-soft">{t("Matlab kya tha?")}</span>
         <select className={field} value={label} onChange={(e) => setLabel(e.target.value)}>
-          <option value="">Chunein</option>
+          <option value="">{t("Chunein")}</option>
           {LABELS.map(([id, name]) => (
             <option key={id} value={id}>{name}</option>
           ))}
@@ -112,16 +115,18 @@ export function LabelForm({ busy, send, initial = "" }: { busy: boolean; send: (
       </label>
       {label === "promise" ? (
         <label className="block">
-          <span className="mb-1 block text-[12.5px] font-semibold text-ink-soft">Kis din?</span>
+          <span className="mb-1 block text-[12.5px] font-semibold text-ink-soft">{t("Kis din?")}</span>
           <input type="date" className={`${field} num`} value={date} onChange={(e) => setDate(e.target.value)} />
         </label>
       ) : null}
-      <Button size="sm" variant="primary" className="h-9" disabled={busy || !label || (label === "promise" && !date)} onClick={() => send({ label, ...(label === "promise" ? { date } : {}) })}>Theek hai</Button>
+      <Button size="sm" variant="primary" className="h-9" disabled={busy || !label || (label === "promise" && !date)} onClick={() => send({ label, ...(label === "promise" ? { date } : {}) })}>{t("Theek hai")}</Button>
     </div>
   );
 }
 
-export function DecisionCard({ d, clients, onDone }: { d: Decision; clients: ClientName[]; onDone: (message: string, ok: boolean) => void }) {
+/** Staff read every question but may only explain an unclear reply. */
+export function DecisionCard({ d, clients, onDone, role }: { role: "owner" | "staff"; d: Decision; clients: ClientName[]; onDone: (message: string, ok: boolean) => void }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   async function send(answer: unknown) {
     setBusy(true);
@@ -129,24 +134,25 @@ export function DecisionCard({ d, clients, onDone }: { d: Decision; clients: Cli
     setBusy(false);
     onDone(r.message, r.ok);
   }
-  const p = d.payload as { guess?: string; amountPaise?: number };
+  const p = d.payload as { guess?: string; amountPaise?: number; connect?: boolean };
   const [yes, no] = BUTTONS[d.kind] ?? ["Haan", "Nahi"];
   return (
     <li className="border-b border-rule/70 px-4 py-3.5 last:border-b-0" data-decision={d.kind}>
       <p className="font-serif text-[16.5px] leading-snug text-ink">{d.title}</p>
       <p className="mt-1 text-[13.5px] text-ink-soft">{d.detail}</p>
-      {d.kind === "draft_invoice" ? (
+      {role !== "owner" && d.kind !== "unclear_reply" ? null : d.kind === "draft_invoice" ? (
         <DraftForm d={d.payload as DraftPayload} clients={clients} busy={busy} send={(a) => void send(a)} />
       ) : d.kind === "unclear_reply" ? (
         <LabelForm busy={busy} send={(a) => void send(a)} initial={p.guess === "other" ? "" : p.guess} />
       ) : (
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           <Button size="sm" variant="primary" disabled={busy} onClick={() => void send({ answer: "yes" })}>
-            {d.kind === "confirm_payment" && p.amountPaise ? `Haan, ${formatINR(p.amountPaise / 100)} mila` : yes}
+            {d.kind === "confirm_payment" && p.amountPaise ? t("Haan, {v1} mila", { v1: formatINR(p.amountPaise / 100) }) : t(yes)}
           </Button>
-          {no ? <Button size="sm" disabled={busy} onClick={() => void send({ answer: "no" })}>{no}</Button> : null}
+          {no ? <Button size="sm" disabled={busy} onClick={() => void send({ answer: "no" })}>{t(no)}</Button> : null}
+          {p.connect ? <a href="/settings#connections" className="text-[13px] font-semibold text-bahi-ink underline-offset-4 hover:underline">{t("Account connect karein")}</a> : null}
           {d.kind === "send_notice" && d.invoiceId ? (
-            <a href={`/notice/${d.invoiceId}`} className="text-[13px] font-semibold text-bahi-ink underline-offset-4 hover:underline">Notice padhein</a>
+            <a href={`/notice/${d.invoiceId}`} className="text-[13px] font-semibold text-bahi-ink underline-offset-4 hover:underline">{t("Notice padhein")}</a>
           ) : null}
         </div>
       )}

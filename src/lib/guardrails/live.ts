@@ -5,6 +5,7 @@ import { linkCreateBody } from "../integrations/razorpay/parse";
 import type { CreateInvoiceInput, CreateLinkInput } from "../integrations/types";
 import { explainTool, swytchcodeText } from "../swytch/runtime";
 import { TOOLS } from "../swytch/tools";
+import { currentShop, tenantId } from "../tenant";
 
 /** Live-only helpers for the approval desk (Swytchcode CLI reads, no provider calls). */
 
@@ -18,7 +19,7 @@ export async function explainLive(call: { link?: CreateLinkInput; invoice?: Crea
     ? await explainTool(TOOLS.razorpayCreateLink.id, { body: linkCreateBody(call.link) })
     : call.invoice
       ? await explainTool(TOOLS.paypalCreateInvoice.id, {
-          body: invoiceCreateBody(call.invoice, { cfg: { currency: env.PAYPAL_CURRENCY, inrPerUsd: env.DEMO_INR_PER_USD }, businessName: env.BUSINESS_NAME, merchantEmail: env.PAYPAL_MERCHANT_EMAIL }),
+          body: invoiceCreateBody(call.invoice, { cfg: { currency: env.PAYPAL_CURRENCY, inrPerUsd: env.DEMO_INR_PER_USD }, businessName: currentShop().name, merchantEmail: env.PAYPAL_MERCHANT_EMAIL }),
           headers: { Prefer: "return=representation" },
         })
       : { ok: false };
@@ -28,7 +29,7 @@ export async function explainLive(call: { link?: CreateLinkInput; invoice?: Crea
 
 /** Status of a Swytchcode HITL request from `swy audit policy --json` (APPROVAL_MODE=native). */
 export async function swytchcodeHitlStatus(requestId: string): Promise<"hitl" | "approved" | "rejected" | "expired" | "failed" | null> {
-  const r = await swytchcodeText(["audit", "policy", "--json", "-n", "100"]);
+  const r = await swytchcodeText(["audit", "policy", "--tenant", tenantId(), "--json", "-n", "100"]);
   for (const line of r.stdout.split(/\r?\n/)) {
     if (!line.includes(requestId)) continue;
     try {

@@ -5,7 +5,7 @@ const PAGES = [
   { path: "/", heading: "Kya karna hai?" },
   { path: "/ledger", heading: "Ledger" },
   { path: "/activity", heading: "Activity" },
-  { path: "/activity?tab=audit", heading: "Activity" },
+  { path: "/trust", heading: "Trust" },
   { path: "/settings", heading: "Settings" },
 ];
 
@@ -39,8 +39,8 @@ test.describe("every page", () => {
   });
 });
 
-test.describe("mobile 390 px", () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+test.describe("mobile 360 px", () => {
+  test.use({ viewport: { width: 360, height: 844 }, hasTouch: true, isMobile: true });
 
   test("bottom bar navigates between pages", async ({ page }) => {
     await page.goto("/");
@@ -57,7 +57,7 @@ test.describe("mobile 390 px", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Kya karna hai?" })).toBeVisible();
   });
 
-  for (const path of ["/", "/ledger", "/activity", "/activity?tab=audit", "/settings"]) {
+  for (const path of ["/", "/ledger", "/activity", "/trust", "/settings", "/pricing"]) {
     test(`${path} has no horizontal overflow`, async ({ page }) => {
       await page.goto(path);
       await page.waitForLoadState("networkidle");

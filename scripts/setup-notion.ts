@@ -10,18 +10,19 @@
  * (POST /v1/databases is not in the bundle), so the empty database is created once
  * by hand; this script prints exactly how when it cannot find it.
  */
-import { loadLocalEnv } from "./lib/env";
+import { loadLocalEnv, openFirstShop } from "./lib/env";
 
 loadLocalEnv();
 
 async function main() {
+  await openFirstShop();
   const { createIntegrations } = await import("../src/lib/integrations");
   const { notion } = createIntegrations("live");
   console.log("Looking for the Bahi Ledger in Notion (through Swytchcode)...");
   const r = await notion.ensureLedgerDatabase();
   if (!r.ok) {
     console.error(`\n${r.error.message}`);
-    if (r.error.kind === "auth") console.error("\nFix: swy auth connect Notion  (share the Bahi page with the connection)");
+    if (r.error.kind === "auth") console.error("\nFix: swy auth connect notion --tenant owner  (share the Bahi page with the connection)");
     process.exitCode = 1;
     return;
   }

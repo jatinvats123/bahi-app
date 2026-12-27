@@ -10,8 +10,13 @@ import { PublicDemoBanner } from "@/components/shell/PublicDemoBanner";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { THEME_INIT_SCRIPT } from "@/components/shell/theme-script";
 import { ToastProvider } from "@/components/ui/Toast";
+import { getSignedIn } from "@/lib/auth/session";
 import { APP_NAME, brand } from "@/lib/brand";
 import { getPublicConfig } from "@/lib/config";
+import { LanguageProvider } from "@/lib/i18n/client";
+import { LANGS, translator } from "@/lib/i18n/core";
+import { dictionaryOf, getLang } from "@/lib/i18n/server";
+import { asTenant, FIRST_SHOP } from "@/lib/tenant";
 import "./globals.css";
 
 const fraunces = Fraunces({
@@ -48,18 +53,17 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
-  // Env (mock/live mode, business name) is read per request, not baked in at build time.
+  // Env (mock/live mode) and the session are read per request, not baked in at build time.
   await connection();
-  const config = getPublicConfig();
-  // Set by src/proxy.ts for /live only: a visitor sees the demo, not the owner's navigation.
-  const guest = (await headers()).get("x-bahi-guest") === "1" && !config.publicDemo;
+  const [lang, who] = [await getLang(), await getSignedIn().catch(() => null)];
+  const t = translator(dictionaryOf(lang));
+  // The visitor demo keeps its own plain page (header set by src/proxy.ts), also for a signed-in owner.
+  const plain = (await headers()).get("x-bahi-guest") === "1";
+  const member = !plain && who?.member?.onboardingStep === null ? who.member : null;
+  const config = member ? await asTenant(member.shopId, async () => getPublicConfig()).catch(() => null) : null;
 
   return (
-    <html
-      lang="en"
-      suppressHydrationWarning
-      className={`${fraunces.variable} ${manrope.variable} ${plexMono.variable} ${tiroDeva.variable}`}
-    >
+    <html lang={LANGS.find((l) => l.id === lang)!.html} suppressHydrationWarning className={`${fraunces.variable} ${manrope.variable} ${plexMono.variable} ${tiroDeva.variable}`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
@@ -68,22 +72,32 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           href="#main"
           className="sr-only z-50 rounded-bahi bg-ink px-3 py-2 text-sm font-semibold text-paper focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
         >
-          Seedha kaam par jao
+          {t("Seedha kaam par jao")}
         </a>
-        <ToastProvider>
-          {guest ? null : <Sidebar businessName={config.businessName} mode={config.mode} agentMode={config.agentMode} />}
-          <div className={`min-h-[100dvh] ${guest ? "" : "md:pl-[var(--sidebar-w)]"}`}>
-            {guest ? null : <MobileTopBar businessName={config.businessName} mode={config.mode} agentMode={config.agentMode} />}
-            {config.publicDemo ? <PublicDemoBanner /> : null}
-            <OfflineBanner />
-            {guest ? null : <StoppedBanner />}
-            <main id="main" className="ledger-paper min-h-[100dvh] pb-[calc(64px+env(safe-area-inset-bottom))] md:pb-0">
-              {children}
-            </main>
-          </div>
-          {guest ? null : <BottomBar />}
-          {guest ? null : <DemoControls mode={config.mode} agentMode={config.agentMode} publicDemo={config.publicDemo} modelReady={config.models.gemini.configured || config.models.groq.configured} />}
-        </ToastProvider>
+        <LanguageProvider lang={lang} dict={dictionaryOf(lang)}>
+          <ToastProvider>
+            {config ? (
+              <>
+                <Sidebar businessName={config.businessName} mode={config.mode} agentMode={config.agentMode} />
+                <div className="min-h-[100dvh] md:pl-[var(--sidebar-w)]">
+                  <MobileTopBar businessName={config.businessName} mode={config.mode} agentMode={config.agentMode} />
+                  {config.publicDemo ? <PublicDemoBanner /> : null}
+                  <OfflineBanner />
+                  <StoppedBanner />
+                  <main id="main" className="ledger-paper min-h-[100dvh] pb-[calc(64px+env(safe-area-inset-bottom))] md:pb-0">
+                    {children}
+                  </main>
+                </div>
+                <BottomBar />
+                {member?.shopId === FIRST_SHOP ? <DemoControls mode={config.mode} agentMode={config.agentMode} publicDemo={config.publicDemo} modelReady={config.models.gemini.configured || config.models.groq.configured} /> : null}
+              </>
+            ) : (
+              <main id="main" className="min-h-[100dvh]">
+                {children}
+              </main>
+            )}
+          </ToastProvider>
+        </LanguageProvider>
       </body>
     </html>
   );

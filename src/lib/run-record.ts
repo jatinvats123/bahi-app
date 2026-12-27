@@ -2,7 +2,7 @@ import { z } from "zod";
 import { RunEventSchema, RunStatusSchema, type RunEvent } from "./events";
 import { foldRunEvents } from "./run-reducer";
 
-/** One run as persisted in data/runs.json and shown on /activity. */
+/** One run as kept in the runs table and shown on /activity. */
 export const RunRecordSchema = z.object({
   runId: z.string().min(1),
   command: z.string(),

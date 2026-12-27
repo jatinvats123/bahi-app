@@ -9,6 +9,7 @@ import { createIntegrations } from "../integrations";
 import { resetMockWorld } from "../integrations/mock/world";
 import { ClientSchema } from "../ledger";
 import { createAgentTools, createRunState, type AgentToolContext } from "./tools";
+import { FIRST_SHOP, setShopForProcess } from "../tenant";
 
 const NOW = new Date("2026-09-25T06:00:00Z");
 const clients = clientsJson.map((c) => ClientSchema.parse(c));
@@ -38,6 +39,7 @@ let db: Db;
 beforeEach(async () => {
   db ??= await openEmbedded();
   await reseedFixtures(db, NOW);
+  await setShopForProcess(FIRST_SHOP, db);
 }, 30_000);
 
 function setup(gst: GstLookup | null) {
@@ -46,6 +48,7 @@ function setup(gst: GstLookup | null) {
     integrations: createIntegrations("mock"),
     db,
     emit: (e) => events.push(e),
+    by: "owner",
     command: "Foreign client ko advertising ka invoice bhejna hai, GST lagega?",
     clients,
     config: { businessName: "DukaanSetu", approvalThresholdInr: 50_000, opsChannel: "bahi-ops", approvalsChannel: "approvals" },

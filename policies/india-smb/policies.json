@@ -112,6 +112,7 @@
         "window": "10m",
         "max": 1,
         "per": [
+          "$tenant",
           "notes.customer_id",
           "amount"
         ]
@@ -572,7 +573,8 @@
       "action": {
         "type": "POLICY_BLOCKED",
         "message": "Recipient is not a known client. Bahi only emails clients in its client list."
-      }
+      },
+      "tests": []
     },
     {
       "id": "whatsapp-known-numbers-only",
