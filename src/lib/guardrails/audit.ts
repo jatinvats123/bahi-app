@@ -265,6 +265,22 @@ async function readExecLog(project: string, shopId: string): Promise<AuditRow[]>
   return rows;
 }
 
+/** Swytchcode's own log line for a call this rule just stopped: how many network requests did it make? Null = no such line. */
+export async function lastExec(tool: string, shopId: string, since: number, policyId: string): Promise<{ outcome: string; networkCalls: number } | null> {
+  const dir = path.join(homedir(), ".swytchcode", "audit");
+  try {
+    const file = (await readdir(dir)).filter((f) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f)).sort().at(-1);
+    if (!file) return null;
+    for (const line of (await readFile(path.join(dir, file), "utf8")).trimEnd().split("\n").reverse().slice(0, 200)) {
+      const r = ExecRecordSchema.safeParse(JSON.parse(line)).data;
+      if (r?.tool === tool && r.tenant_id === shopId && r.policy_id === policyId && Date.parse(r.timestamp) >= since - 1_000) return { outcome: r.outcome, networkCalls: (r.network ?? []).filter((n) => (n.category ?? "exec") === "exec").length };
+    }
+  } catch {
+    // No log or a half-written line: the page then only shows what the CLI answered.
+  }
+  return null;
+}
+
 export interface AuditData {
   rows: AuditRow[];
   swytchcodeAvailable: boolean;

@@ -18,13 +18,13 @@ export interface LiveCallOpts {
 }
 
 /** Bahi's own block, shown in the timeline like any other. No CLI ran, so there is no exit code. */
-export function blockedText(key: ToolKey, message: string, ctx?: CallCtx): ExecError {
+export function blockedText(key: ToolKey, message: string, ctx?: CallCtx, policyId = PII_CHECK_ID): ExecError {
   const def = TOOLS[key];
   const callId = ctx?.callId ?? `c_${randomUUID().slice(0, 8)}`;
   ctx?.onEvent?.({ type: "tool_call", callId, integration: def.integration, tool: def.id, inputSummary: "" });
-  ctx?.onEvent?.({ type: "policy", callId, decision: "blocked", policyId: PII_CHECK_ID, message });
+  ctx?.onEvent?.({ type: "policy", callId, decision: "blocked", policyId, message });
   ctx?.onEvent?.({ type: "tool_result", callId, ok: false, summary: "Rok diya gaya: policy.", ms: 0, retries: 0 });
-  return { kind: "policy_blocked", policyId: PII_CHECK_ID, message };
+  return { kind: "policy_blocked", policyId, message };
 }
 
 /**

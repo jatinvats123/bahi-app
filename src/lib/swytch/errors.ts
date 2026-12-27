@@ -245,8 +245,11 @@ export function classifyCliFailure(f: CliFailure): ExecError {
 /** The Swytchcode plan allows only so many shops with connected accounts. */
 export const PLAN_FULL = "Is Bahi par connected dukaanon ki seema poori ho gayi hai. Naya account abhi nahi jud sakta. Bahi chalane wale se Swytchcode plan badhane ko kahein.";
 
+export const TEST_LIMIT = "Is Razorpay test account ke 30 link poore ho gaye hain, isliye naya link nahi ban sakta. Razorpay support se seema badhwayein ya doosra test account jodein.";
+
 /** Short Hinglish/English line for the owner. Technical detail stays in `message`. */
 export function ownerMessage(err: ExecError, integrationLabel: string): string {
+  if (/test mode limit of \d+ reached/i.test(err.message)) return TEST_LIMIT;
   switch (err.kind) {
     case "not_connected":
       return `${integrationLabel} abhi connect nahi hai.`;
@@ -283,6 +286,8 @@ function providerReason(body: unknown): string | null {
   const err = b.error;
   if (typeof b.message === "string") parts.push(b.message);
   else if (err && typeof err === "object" && typeof (err as { message?: unknown }).message === "string") parts.push((err as { message: string }).message);
+  // Razorpay: { error: { code, description } }
+  else if (err && typeof err === "object" && typeof (err as { description?: unknown }).description === "string") parts.push((err as { description: string }).description);
   else if (typeof err === "string") parts.push(typeof b.error_description === "string" ? `${err}: ${b.error_description}` : err);
   if (Array.isArray(b.details)) {
     for (const d of b.details.slice(0, 3)) {

@@ -15,7 +15,7 @@ import { APP_NAME, brand } from "@/lib/brand";
 import { getPublicConfig } from "@/lib/config";
 import { LanguageProvider } from "@/lib/i18n/client";
 import { LANGS, translator } from "@/lib/i18n/core";
-import { dictionaryOf, getLang } from "@/lib/i18n/server";
+import { dictionaryOf, getLang, saidOf } from "@/lib/i18n/server";
 import { asTenant, FIRST_SHOP } from "@/lib/tenant";
 import "./globals.css";
 
@@ -74,7 +74,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         >
           {t("Seedha kaam par jao")}
         </a>
-        <LanguageProvider lang={lang} dict={dictionaryOf(lang)}>
+        <LanguageProvider lang={lang} dict={dictionaryOf(lang)} said={saidOf(lang)}>
           <ToastProvider>
             {config ? (
               <>

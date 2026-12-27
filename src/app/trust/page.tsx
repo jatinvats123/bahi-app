@@ -60,8 +60,8 @@ export default function TrustPage({ searchParams }: { searchParams: Promise<{ ki
 
     return (
       <div className="pb-16">
-        <PageHeader title={t("Trust")} lead={t("Pichhle {days} din mein Bahi ne aapke liye kya kiya, kya roka aur kya poocha. Swytchcode ke record se, sirf aapki dukaan ka.", { days: AUDIT_DAYS })} />
-        <div className="after-margin grid max-w-[1180px] gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <PageHeader title={t("Trust")} lead={t("Pichhle {days} din mein Bahi ne aapke liye kya kiya, kya roka aur kya poocha. Sirf aapki dukaan ka record.", { days: AUDIT_DAYS })} />
+        <div className="after-margin grid max-w-[1180px] grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-6">
             <dl className="grid grid-cols-2 gap-x-5 gap-y-4 border-y border-rule py-4 sm:grid-cols-4">
               {KINDS.map((k) => (
@@ -80,7 +80,7 @@ export default function TrustPage({ searchParams }: { searchParams: Promise<{ ki
                   </Link>
                 ))}
               </nav>
-              {audit.note ? <p role="status" className="border-b border-rule/70 px-4 py-3 text-[13px] text-pending-ink">{t("Swytchcode ka record abhi poora nahi padh paaye. Neeche ki list adhoori ho sakti hai.")}</p> : null}
+              {audit.note ? <p role="status" className="border-b border-rule/70 px-4 py-3 text-[13px] text-pending-ink">{t("Record abhi poora nahi padh paaye. Neeche ki list adhoori ho sakti hai.")}</p> : null}
               {rows.length ? (
                 <ul>
                   {rows.map((r) => (
@@ -105,7 +105,7 @@ export default function TrustPage({ searchParams }: { searchParams: Promise<{ ki
           </div>
           <div className="min-w-0 space-y-6">
             <Card labelledBy="limits-title">
-              <CardHeader id="limits-title" title={t("Aapki seema")} hint={t("Ye niyam Swytchcode mein lagte hain, isliye Bahi bhi inhe tod nahi sakta.")} />
+              <CardHeader id="limits-title" title={t("Aapki seema")} hint={t("Ye niyam Bahi ke bahar lagte hain, isliye Bahi bhi inhe tod nahi sakta.")} />
               <LimitsForm key={`${shop.approvalThresholdInr}-${shop.refundBlockThresholdInr}`} approvalInr={shop.approvalThresholdInr} refundInr={shop.refundBlockThresholdInr} canChange={me.role === "owner"} />
             </Card>
             <GuardrailsPanel status={guard} />

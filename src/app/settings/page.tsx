@@ -6,6 +6,7 @@ import { SignOut } from "@/components/account/SignOut";
 import { Connections } from "@/components/connect/Connections";
 import { CollectionsSettings } from "@/components/settings/CollectionsSettings";
 import { IntegrationHealthCard } from "@/components/settings/IntegrationHealth";
+import { ReplyModelCard } from "@/components/settings/ReplyModelCard";
 import { BusinessCard, PeopleCard, TrainingConsent } from "@/components/settings/ShopCards";
 import { LanguagePicker } from "@/components/shell/LanguagePicker";
 import { PageHeader } from "@/components/shell/PageHeader";
@@ -14,6 +15,7 @@ import { Card, CardHeader } from "@/components/ui/Card";
 import { Chip } from "@/components/ui/Chip";
 import { shopPage } from "@/lib/auth/session";
 import { BANK_RATES, bankRateVersion } from "@/lib/collect/bank-rate";
+import { slotViews } from "@/lib/collect/learning";
 import { parseStageDays } from "@/lib/collect/schedule";
 import { getPublicConfig } from "@/lib/config";
 import { getEnv } from "@/lib/env";
@@ -59,7 +61,7 @@ export default function SettingsPage() {
       <div className="pb-16">
         <PageHeader title={t("Settings")} lead={t("Aapki dukaan, aapke account aur aapke log.")} actions={c.publicDemo ? undefined : <SignOut />} />
 
-        <div className="after-margin grid max-w-[1180px] gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+        <div className="after-margin grid max-w-[1180px] grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-6">
             <Connections initial={Object.fromEntries(await connectionMap(db))} canChange={owner && !c.publicDemo} webhook={secret ? { url: `${env.BAHI_PUBLIC_URL.replace(/\/$/, "")}/api/webhooks/razorpay/${me.shopId}`, secret } : null} slots={slots} />
             <CollectionsSettings
@@ -69,7 +71,7 @@ export default function SettingsPage() {
               msmeOn={collect.msmeConfirmedAt !== null && collect.bankRateConfirmed === bankRateVersion()}
               rate={{ ...rate, version: bankRateVersion() }}
             />
-            {first ? <IntegrationHealthCard mode={c.mode} /> : null}
+            <p className="px-1 text-[13.5px] text-ink-soft"><Link href="/status" className="font-semibold text-bahi-ink underline-offset-4 hover:underline">{t("Status")}</Link>: {t("Kahin kuch atka hai ya nahi, yahan dikhta hai.")}</p>
           </div>
 
           <div className="min-w-0 space-y-6">
@@ -83,11 +85,15 @@ export default function SettingsPage() {
             <BusinessCard name={c.businessName} slackOps={c.slackOpsChannel} slackApprovals={c.slackApprovalsChannel} fixedSlack={first} canChange={owner && !c.publicDemo} />
             {c.publicDemo ? null : <PeopleCard people={await listPeople(db)} me={me.userId} canChange={owner} />}
             <TrainingConsent on={collect.trainingConsentAt !== null} canChange={owner && !c.publicDemo} />
+            {first ? <ReplyModelCard slots={await slotViews(db)} canChange={owner && !c.publicDemo} /> : null}
             <p className="px-1 text-[13.5px] text-ink-soft">
               {t("Approval aur refund ki seema Trust page par hai.")} <Link href="/trust" className="font-semibold text-bahi-ink underline-offset-4 hover:underline">{t("Trust")}</Link>, <Link href="/pricing" className="font-semibold text-bahi-ink underline-offset-4 hover:underline">{t("Plan")}</Link>
             </p>
             {first ? (
-              <>
+              <details className="group">
+                <summary className="cursor-pointer rounded-bahi px-1 py-2 text-[14.5px] font-semibold text-ink">{t("Bahi chalane wale ke liye")}</summary>
+                <div className="mt-3 space-y-6">
+                <IntegrationHealthCard mode={c.mode} />
                 <Card labelledBy="swytch-title">
                   <CardHeader
                     id="swytch-title"
@@ -130,7 +136,8 @@ export default function SettingsPage() {
                     </Row>
                   </dl>
                 </Card>
-              </>
+                </div>
+              </details>
             ) : null}
           </div>
         </div>

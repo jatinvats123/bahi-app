@@ -25,7 +25,7 @@ test.describe("recorded runs", () => {
     await expect(send.locator("[data-stamp=sent]")).toBeVisible();
     await expect(send.getByTestId("copy-id")).toBeVisible();
     // Never shown as live.
-    await expect(page.getByText("RECORDED: S1")).toBeVisible();
+    await expect(steps(page).first().getByText("Recorded run")).toBeVisible();
     await expect(steps(page).first().getByText("LIVE TEST", { exact: true })).toHaveCount(0);
     console.check();
   });
@@ -76,12 +76,12 @@ test.describe("recorded runs", () => {
     await page.keyboard.press("Control+Shift+D");
     await page.getByTestId("demo-S6").click();
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByText("RECORDED: S6")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("recorded-badge")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText("Kaam poora")).toBeVisible({ timeout: 30_000 });
 
     await page.keyboard.press("Control+Shift+D");
     await page.getByTestId("demo-S4").click();
-    await expect(page.getByText("RECORDED: S4")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("recorded-badge")).toBeVisible({ timeout: 30_000 });
     await expect(steps(page).filter({ hasText: "Email bheja" })).toBeVisible({ timeout: 30_000 });
   });
 
@@ -155,7 +155,7 @@ test.describe("voice", () => {
     await expect(mic).toHaveAttribute("data-state", "listening");
     await page.evaluate(() => (window as unknown as { __speech: { say: (x: string) => boolean } }).__speech.say("Aaj ka hisaab batao"));
     await expect(page.getByTestId("voice-confirm")).toHaveCount(0);
-    await expect(page.getByText("RECORDED: S6")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("recorded-badge")).toBeVisible({ timeout: 10_000 });
   });
 
   test("hold Space to talk when focus is not in a text field", async ({ page }) => {

@@ -12,6 +12,7 @@ export const POLICY_IDS = {
   largeRefunds: "block-large-refunds",
   knownRecipients: "email-known-clients-only",
   linkApproval: "link-approval-over-threshold",
+  linkSplit: "link-approval-split-amounts",
   linkRepeat: "block-repeat-payment-link",
   refundOverLimit: "block-refund-over-limit",
   refundDailyCap: "block-refund-daily-cap",
@@ -35,7 +36,7 @@ export const POLICY_TARGETS = {
 } as const;
 
 /** Policy ids whose "block" means "waiting for a human", not "never". */
-export const APPROVAL_GATE_POLICIES: ReadonlySet<string> = new Set([POLICY_IDS.invoiceApproval, POLICY_IDS.linkApproval]);
+export const APPROVAL_GATE_POLICIES: ReadonlySet<string> = new Set([POLICY_IDS.invoiceApproval, POLICY_IDS.linkApproval, POLICY_IDS.linkSplit]);
 
 export function isApprovalGate(policyId: string | undefined | null): boolean {
   return Boolean(policyId && APPROVAL_GATE_POLICIES.has(policyId));
@@ -289,20 +290,22 @@ function razorpayPolicies(cfg: GuardrailConfig): Policy[] {
   const native = cfg.approvalMode === "native";
   const ownLimit = (cfg.shops ?? []).filter((s) => s.approvalThresholdInr !== cfg.approvalThresholdInr).slice(0, 1);
   const overLimit = perShop(cfg, "approvalThresholdInr", (inr) => ({ field: "amount", operator: ">", value: inr * 100 }));
+  // Only links that are small on their own: a large one already has its own rule, with its own reason.
+  const addsUp = perShop(cfg, "approvalThresholdInr", (inr) => ({
+    operator: "all",
+    conditions: [
+      { field: "amount", operator: "<=", value: inr * 100 },
+      { operator: "sum", field: "amount", window: "24h", max: inr * 100, per: ["$tenant", LINK_CUSTOMER_FIELD] },
+    ],
+  }));
+  const unstamped: Condition = { operator: "not", conditions: [{ field: LINK_STAMP_FIELD, operator: "matches", value: `^${escapeRe(APPROVAL_STAMP_PREFIX)}[0-9a-z]{8,}` }] };
+  const part = Math.floor(linkLimit * 0.6);
   return [
     {
       id: POLICY_IDS.linkApproval,
       description: "Large payment links need owner approval",
       target: [POLICY_TARGETS.linkCreate],
-      when: native
-        ? overLimit
-        : {
-            operator: "all",
-            conditions: [
-              overLimit,
-              { operator: "not", conditions: [{ field: LINK_STAMP_FIELD, operator: "matches", value: `^${escapeRe(APPROVAL_STAMP_PREFIX)}[0-9a-z]{8,}` }] },
-            ],
-          },
+      when: native ? overLimit : { operator: "all", conditions: [overLimit, unstamped] },
       action: { type: native ? "REQUIRES_APPROVAL" : "POLICY_BLOCKED", message: cfg.shops ? "Payment link above this shop's limit needs the owner's approval before it reaches Razorpay." : `Payment link above ${rs(linkLimit)} needs the owner's approval before it reaches Razorpay.` },
       ...(native ? { approval_timeout: "2h" } : {}),
       tests: [
@@ -312,6 +315,20 @@ function razorpayPolicies(cfg: GuardrailConfig): Policy[] {
           { name: "at this shop's own limit", args: { $tenant: s.id, ...link(s.approvalThresholdInr * 100) }, expect: "allow" as const },
           { name: "above this shop's own limit", args: { $tenant: s.id, ...link(s.approvalThresholdInr * 100 + 100) }, expect: native ? ("approval" as const) : ("block" as const) },
         ]),
+      ],
+    },
+    {
+      id: POLICY_IDS.linkSplit,
+      description: "A large amount split into small links needs approval too",
+      target: [POLICY_TARGETS.linkCreate],
+      when: native ? addsUp : { operator: "all", conditions: [addsUp, unstamped] },
+      action: { type: native ? "REQUIRES_APPROVAL" : "POLICY_BLOCKED", message: "Links to this customer in the last 24 hours add up to more than the approval limit, so this one needs the owner's approval." },
+      ...(native ? { approval_timeout: "2h" } : {}),
+      tests: [
+        { name: "two links that stay under the limit", args: link(100_000), before: [{ tool: POLICY_TARGETS.linkCreate, args: link(200_000), ago: "1h" }], expect: "allow" },
+        { name: "a large amount in two parts", args: link(part), before: [{ tool: POLICY_TARGETS.linkCreate, args: link(part - 100), ago: "1h" }], expect: native ? "approval" : "block" },
+        { name: "the same parts to two customers", args: link(part), before: [{ tool: POLICY_TARGETS.linkCreate, args: link(part - 100, { customer_id: "cl_other" }), ago: "1h" }], expect: "allow" },
+        ...(native ? [] : [{ name: "the second part, approved", args: link(part, { bahi_approval: approvalStamp("apr_test0001", "owner") }), before: [{ tool: POLICY_TARGETS.linkCreate, args: link(part - 100), ago: "1h" }], expect: "allow" as const }]),
       ],
     },
     {

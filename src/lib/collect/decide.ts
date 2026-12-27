@@ -10,7 +10,8 @@ import { tenantId } from "../tenant";
 import { REPLY_LABELS } from "./classify";
 import { recordAction } from "./books";
 import { ConfirmedDraftSchema, issueDraft, reopenDraft } from "./drafts";
-import { queueReminder, type PlanPart } from "./remind";
+import type { PlanPart } from "./plan-parts";
+import { queueReminder } from "./remind";
 import { clearCustomerPause, correctReply } from "./replies";
 
 /** The owner answers an open question. Each question is answered once. */
@@ -20,6 +21,8 @@ export const AnswerSchema = z.object({
   /** unclear_reply: what it really meant. */
   label: z.enum(REPLY_LABELS).optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /** broken_promises: parts, or the next firmer message. "no" goes on as before. */
+  choice: z.enum(["plan", "firm"]).optional(),
   /** draft_invoice: the fields as the owner sees them. */
   draft: ConfirmedDraftSchema.optional(),
 });
@@ -41,19 +44,22 @@ export async function answerDecision(db: Db, io: Integrations, id: string, a: An
   if (d.kind === "unclear_reply") {
     if (!a.label) return no("Batayein ki jawab ka matlab kya tha.");
     if (a.label === "promise" && !a.date) return no("Wade ki tareekh chunein.");
-  } else if (!a.answer) return no("Haan ya nahi chahiye.");
+  } else if (d.kind === "broken_promises" && (a.choice || a.answer === "no")) {
+    // Either is a full answer.
+  } else if (!a.answer || d.kind === "broken_promises") return no("Haan ya nahi chahiye.");
   if (d.kind === "draft_invoice" && a.answer === "yes" && !a.draft) return no("Client, amount aur due date poore karein.");
 
   const hit = await db
     .update(decisions)
-    .set({ status: "done", answer: a.label ?? a.answer ?? null, decidedAt: now })
+    .set({ status: "done", answer: a.label ?? a.choice ?? a.answer ?? null, decidedAt: now })
     .where(and(mine, eq(decisions.status, "open")))
     .returning({ id: decisions.id });
   if (!hit.length) return no("Is par faisla pehle hi ho chuka hai.");
   try {
     const said = await act(db, io, d, a, now);
     // The same question may come up again later (a reminder resumed after a no).
-    await db.update(decisions).set({ key: `${d.key}#${id}` }).where(and(mine, eq(decisions.status, "done")));
+    // A mismatch the owner has seen is not asked again unless the numbers change.
+    if (d.kind !== "mismatch") await db.update(decisions).set({ key: `${d.key}#${id}` }).where(and(mine, eq(decisions.status, "done")));
     return said;
   } catch (e) {
     await db.update(decisions).set({ status: "open", answer: null, decidedAt: null }).where(mine);
@@ -101,6 +107,25 @@ async function act(db: Db, io: Integrations, d: DecisionRow, a: Answer, now: Dat
       await why(d.title, "Plan sirf aapki haan se", "Plan bhejne ki line mein");
       return yes("Plan bhej rahe hain.");
     }
+
+    case "broken_promises": {
+      if (!inv) return no("Bill nahi mila.");
+      const { parts, next } = d.payload as { parts: PlanPart[]; next: "firm" | "final" };
+      if (a.choice === "plan") {
+        await updateInvoice(db, inv, { pauseReason: "promise", promisedOn: parts[0]!.dueOn, plan: parts });
+        await queueReminder(db, { invoiceId: inv, kind: "plan", approved: true }, now);
+        await recordAction(db, ref, { what: d.title, trigger: "Aapne hisson ka plan chuna", rule: "2 wade tootne par faisla aapka", result: "Plan bhejne ki line mein" });
+        return yes("Plan bhej rahe hain.");
+      }
+      await updateInvoice(db, inv, { pauseReason: null, promisedOn: null });
+      if (a.choice === "firm") await queueReminder(db, { invoiceId: inv, kind: next, approved: true }, now);
+      await recordAction(db, ref, { what: d.title, trigger: a.choice === "firm" ? "Aapne agla reminder chuna" : "Aapne kaha pehle jaisa", rule: "2 wade tootne par faisla aapka", result: a.choice === "firm" ? "Reminder bhejne ki line mein" : "Reminder apne samay par" });
+      return yes(a.choice === "firm" ? "Reminder bhej rahe hain." : "Theek hai, reminder apne samay par chalenge.");
+    }
+
+    case "mismatch":
+      await why(d.title, "Hisaab na mile to sirf aap badal sakte hain", "Aapne dekh liya");
+      return yes("Theek hai. Amount badla to phir batayenge.");
 
     case "send_final":
     case "send_notice": {

@@ -2,19 +2,23 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { tool } from "ai";
 import { z } from "zod";
+import { deliverInvoice, queueInvoice, worthRetrying } from "../billing/deliver-invoice";
 import { ensureLink } from "../billing/links";
 import { contactOf, getBill, recordAction } from "../collect/books";
+import { previewBulk } from "../collect/bulk";
 import { answersToBahi, takeEmailReply } from "../collect/inbox";
 import { holdReason, queueReminder } from "../collect/remind";
 import { inSendWindow, reminderKey } from "../collect/schedule";
-import { deliver, SendError } from "../collect/send";
+import { canReach, deliver, SendError } from "../collect/send";
 import { messageProblem } from "../collect/text";
 import { computeBrief, toBriefInvoice } from "../brief";
 import type { Db } from "../db/client";
 import type { InvoiceRow } from "../db/schema";
+import { getEnv } from "../env";
 import type { RunEventDraft } from "../events";
 import { formatINR, formatIST, istDateKey } from "../format";
 import type { ApprovalStore } from "../guardrails/approvals";
+import { approvalReason, askOwnerOnWhatsapp } from "../guardrails/ask-owner";
 import { holdForApproval } from "../guardrails/desk";
 import { invoiceIntentKey as intentKeyFor } from "../guardrails/intent-key";
 import { approvalStamp, POLICY_IDS } from "../guardrails/policies";
@@ -28,7 +32,7 @@ import type { GstLookup } from "../gst/niyam";
 import { isOpen, type Client, type Invoice } from "../ledger";
 import { amountMismatch } from "./amount";
 import { resolveClient } from "./resolve-client";
-import { ownerAskedForRefund, ownerSaysPaid, suspiciousSignals, wrapUntrusted } from "./untrusted";
+import { asksForEveryone, ownerAskedForRefund, ownerSaysPaid, suspiciousSignals, wrapUntrusted } from "./untrusted";
 
 /**
  * Domain-level agent tools. Each tool:
@@ -75,6 +79,8 @@ export interface AgentRunState {
   moneyActions: string[];
   slackUpdates: number;
   alerts: Set<string>;
+  /** Bills this run tried to remind about. More than one needs a list. */
+  reminded: Set<string>;
   flaggedEmails: Set<string>;
   /** Short facts learned from tools (e.g. the brief numbers), for a summary if the model gives out. */
   facts: string[];
@@ -103,7 +109,7 @@ export interface AgentToolContext {
 }
 
 export function createRunState(): AgentRunState {
-  return { ledger: null, invoices: new Map(), blocked: null, blockAlerted: false, refundsAttempted: 0, approvalStopped: null, moneyActions: [], slackUpdates: 0, alerts: new Set(), flaggedEmails: new Set(), facts: [], gstCitations: [], final: null };
+  return { ledger: null, invoices: new Map(), blocked: null, blockAlerted: false, refundsAttempted: 0, approvalStopped: null, moneyActions: [], slackUpdates: 0, alerts: new Set(), reminded: new Set(), flaggedEmails: new Set(), facts: [], gstCitations: [], final: null };
 }
 
 /** Swytchcode forgets a held call after this (approval_timeout in policies.ts). */
@@ -248,7 +254,7 @@ export function createAgentTools(ctx: AgentToolContext) {
    * it as waiting and let a job look for the result. desk: ask on the Bahi dashboard, wait, and on
    * approval re-issue the same call with the owner's stamp (same callId, so one timeline entry).
    */
-  async function hold(h: { callId: string; row: InvoiceRow; client: Client; amountInr: number; error: ExecError }): Promise<{ ok: true; issued: Issued; by: string } | { ok: false; result: Record<string, unknown> }> {
+  async function hold(h: { callId: string; row: InvoiceRow; client: Client; amountInr: number; error: ExecError }): Promise<{ ok: true; issued: Issued; by: string; stamp: string } | { ok: false; result: Record<string, unknown> }> {
     const policyId = h.error.policyId ?? (h.row.provider === "razorpay" ? POLICY_IDS.linkApproval : POLICY_IDS.invoiceApproval);
     const tool = h.row.provider === "razorpay" ? TOOLS.razorpayCreateLink.id : TOOLS.paypalCreateInvoice.id;
     const facts = { client: h.client.name, amountInr: h.amountInr, description: h.row.description };
@@ -269,7 +275,7 @@ export function createAgentTools(ctx: AgentToolContext) {
       return { ok: false, result: { ok: true, status: "awaiting_approval", invoiceId: h.row.id, client: h.client.name, amountInr: h.amountInr, message: `Waiting for approval (${policyId}). It will be sent by itself once approved. Do not create it again.` } };
     }
 
-    emit({ type: "thinking", text: `${formatINR(h.amountInr)} approval ki seema (${formatINR(ctx.config.approvalThresholdInr)}) se upar hai. Swytchcode ne call rok di; owner ki approval ka intezaar.` });
+    emit({ type: "thinking", text: `Ruka hua hai: ${approvalReason(policyId, ctx.config.approvalThresholdInr)}. Aapki approval ka intezaar.` });
     const sample = approvalStamp("apr_explain00", "owner");
     const explain = deps.explain;
     const record = await holdForApproval(
@@ -282,6 +288,7 @@ export function createAgentTools(ctx: AgentToolContext) {
         channel: ctx.config.approvalsChannel,
         dashboardUrl: deps.dashboardUrl,
         signal: ctx.signal,
+        askOwner: (record) => askOwnerOnWhatsapp(db, io, record, deps.dashboardUrl, call),
         explain: explain ? () => explain(h.row.provider === "razorpay" ? { link: linkInput(h.row, h.client, sample) } : { invoice: paypalInput(h.row, h.client, h.amountInr, sample) }) : undefined,
         heartbeatMs: deps.heartbeatMs,
         pollMs: deps.pollMs,
@@ -290,7 +297,8 @@ export function createAgentTools(ctx: AgentToolContext) {
     );
     if (record?.status === "approved") {
       const by = record.by ?? "owner";
-      return { ok: true, issued: await issue(h.row, h.client, h.amountInr, { callId: h.callId, stamp: approvalStamp(record.id, by) }), by };
+      const stamp = approvalStamp(record.id, by);
+      return { ok: true, issued: await issue(h.row, h.client, h.amountInr, { callId: h.callId, stamp }), by, stamp };
     }
 
     const status = record?.status === "denied" ? "denied" : "expired";
@@ -360,7 +368,7 @@ export function createAgentTools(ctx: AgentToolContext) {
 
     create_and_send_invoice: tool({
       description:
-        "Bill a client: create a payment link (Razorpay, with UPI and cards; PayPal for clients who pay in a foreign currency), email it to the client and record it in the ledger. The same invoice asked for twice in a day returns already_done and creates nothing. Large amounts are held by a Swytchcode policy: this tool either waits for the owner's decision (sent with approvedBy, or approval_denied / approval_expired) or returns awaiting_approval.",
+        "Bill a client: create a payment link (Razorpay, with UPI and cards; PayPal for clients who pay in a foreign currency), send it to the client (WhatsApp or email) and record it in the ledger. The same invoice asked for twice in a day returns already_done and creates nothing. Large amounts are held by a Swytchcode policy: this tool either waits for the owner's decision (sent with approvedBy, or approval_denied / approval_expired) or returns awaiting_approval.",
       inputSchema: z.object({
         clientId: z.string().describe("clientId from find_client (or from list_inbox knownClient)"),
         amountInr: z.number().int().positive().describe("Amount in rupees as a plain number, e.g. 15000"),
@@ -403,18 +411,20 @@ export function createAgentTools(ctx: AgentToolContext) {
 
         const callId = `c_${randomUUID().slice(0, 8)}`;
         let approvedBy: string | null = null;
+        let stamp: string | undefined;
         let issued: Issued = row.providerId ? { state: "ready", providerId: row.providerId, payUrl: row.payUrl } : await issue(row, client, input.amountInr, { callId, mayExist: reserved.state === "draft" });
         if (issued.state === "waiting") {
           const held = await hold({ callId, row, client, amountInr: input.amountInr, error: issued.error });
           if (!held.ok) return held.result;
           issued = held.issued;
           approvedBy = held.by;
+          stamp = held.stamp;
         }
         if (issued.state === "unknown") {
           // Razorpay did not answer and the link is not visible yet. A job looks again before it creates anything.
           await updateInvoice(db, row.id, { status: "draft" });
-          await addJob(db, { kind: "link.ensure", key: `link:${row.id}`, payload: { invoiceId: row.id, input: linkInput(row, client) }, runAt: new Date(Date.now() + LINK_RETRY_MS) });
-          return fail("reply_lost", `Razorpay did not answer in time and no link is visible yet for ${row.id}. Bahi will look again in a few minutes; nothing was created twice.`, { hint: "Tell the owner it is being checked. Do not create it again." });
+          await addJob(db, { kind: "link.ensure", key: `link:${row.id}`, payload: { invoiceId: row.id, input: linkInput(row, client, stamp) }, runAt: new Date(Date.now() + LINK_RETRY_MS) });
+          return fail("reply_lost", `Razorpay did not answer in time and no link is visible yet for ${row.id}. Bahi will look again in a few minutes and then send it by itself; nothing was created twice.`, { hint: "Tell the owner Razorpay is slow, it is in the queue and will go out by itself. Do not create it again." });
         }
         if (issued.state !== "ready") {
           await updateInvoice(db, row.id, { status: "draft" });
@@ -423,27 +433,28 @@ export function createAgentTools(ctx: AgentToolContext) {
         }
 
         await updateInvoice(db, row.id, { providerId: issued.providerId, payUrl: issued.payUrl });
-        // PayPal emails its own invoice. A Razorpay link goes out in Bahi's email.
+        // PayPal emails its own invoice. A Razorpay link goes out in Bahi's own message.
         let shareYourself = false;
-        if (row.provider === "razorpay" && (!client.email || !(await isConnected("gmail", db)))) shareYourself = true;
+        let via: string | null = null;
+        if (row.provider === "razorpay" && !(await canReach(db, io, { phone: client.phone ?? null, email: client.email }, getEnv().TWILIO_INVOICE_TEMPLATE_SID ?? null, ctx.now()))) shareYourself = true;
         else if (row.provider === "razorpay") {
-          const mail = await io.gmail.sendEmail(
-            {
-              to: client.email,
-              subject: `Invoice from ${ctx.config.businessName}: ${description} (${formatINR(input.amountInr)})`,
-              text: [`Namaste ${client.contact || client.name},`, "", `${description}: ${formatINR(input.amountInr)}, due ${row.dueOn}.`, `Pay by UPI, card or netbanking: ${issued.payUrl}`, "", "Regards,", ctx.config.businessName].join("\n"),
-            },
-            call,
-          );
-          if (!mail.ok) {
-            if (mail.error.kind === "policy_blocked") await onPolicyBlock(mail.error, `invoice email to ${client.email}`, false);
-            return { ...fromExec(mail.error), invoiceId: row.id, payUrl: issued.payUrl, hint: "The payment link exists but the email did not go out. Give the owner the link to share themselves." };
+          try {
+            via = (await deliverInvoice(db, io, row.id, ctx.now(), call)).channel;
+          } catch (e) {
+            if (!(e instanceof SendError)) throw e;
+            if (e.error.kind === "policy_blocked") await onPolicyBlock(e.error, `invoice for ${client.name}`, false);
+            if (worthRetrying(e.error)) {
+              await queueInvoice(db, row.id);
+              emit({ type: "thinking", text: `Link ban gaya, par message abhi nahi gaya. Line mein hai, Bahi khud dobara bhejega.` });
+              return { ok: true, status: "queued", invoiceId: row.id, client: client.name, amountInr: input.amountInr, payUrl: issued.payUrl, hint: "The link exists; the message to the client waits because the provider is not answering. Bahi retries by itself. Say exactly that. Do not create it again." };
+            }
+            return { ...fromExec(e.error), invoiceId: row.id, payUrl: issued.payUrl, hint: "The payment link exists but the message did not go out. Give the owner the link to share themselves." };
           }
         }
         await updateInvoice(db, row.id, { status: "sent" });
         const copy = await mirror(row.id);
         state.moneyActions.push(`Invoice ${row.id} ${formatINR(input.amountInr)} to ${client.name}`);
-        const out = { ok: true, status: "sent", invoiceId: row.id, via: row.provider, client: client.name, amountInr: input.amountInr, description, due: row.dueOn, payUrl: issued.payUrl, ...(approvedBy ? { approvedBy } : {}), ...(shareYourself ? { emailed: false, hint: "No email went out (Gmail is not connected or the client has no email). Say the link is ready and give payUrl to the owner to send themselves." } : {}), ...copy };
+        const out = { ok: true, status: "sent", invoiceId: row.id, via: row.provider, client: client.name, amountInr: input.amountInr, description, due: row.dueOn, payUrl: issued.payUrl, ...(approvedBy ? { approvedBy } : {}), ...(via ? { sentBy: via } : {}), ...(shareYourself ? { emailed: false, hint: "No message went out (no WhatsApp or Gmail for this client). Say the link is ready and give payUrl to the owner to send themselves." } : {}), ...copy };
         state.invoices.set(intentKey, out);
         return out;
       }),
@@ -544,6 +555,8 @@ export function createAgentTools(ctx: AgentToolContext) {
       execute: guarded(ctx, async (input: { clientId: string; invoiceId: string; message: string }) => {
         const client = findClientById(input.clientId);
         if (!client) return fail("unknown_client", `No client with id ${input.clientId}.`);
+        state.reminded.add(input.invoiceId);
+        if (asksForEveryone(ctx.command) || state.reminded.size > 1) return fail("needs_list", "Reminders to several clients go out only from a list the owner has seen.", { hint: "Call preview_bulk_reminders once, tell the owner to confirm the list, and finish." });
         const inv = (await ledger()).find((i) => i.id === input.invoiceId);
         if (!inv || inv.clientId !== client.id) return fail("not_in_ledger", `Invoice ${input.invoiceId} is not in the ledger for ${client.name}.`);
         if (!isOpen(inv.status)) return fail(inv.status === "paid" ? "already_paid" : "not_open", `${inv.id} is ${inv.status}. No reminder sent.`);
@@ -598,6 +611,24 @@ export function createAgentTools(ctx: AgentToolContext) {
       }),
     }),
 
+    preview_bulk_reminders: tool({
+      description:
+        "For a reminder to everyone who is late (\"sabko yaad dilao\"): writes the exact list of who would be messaged, with what words, who is held back and who needs the owner's own yes. Sends nothing. The owner removes names and confirms on the screen.",
+      inputSchema: z.object({}),
+      execute: guarded(ctx, async () => {
+        const plan = await previewBulk(db, io, ctx.now());
+        const n = (w: string) => plan.items.filter((i) => i.what === w).length;
+        emit({ type: "thinking", text: plan.items.length ? `List taiyaar: ${n("send")} ko message, ${n("blocked")} ruke hue, ${n("approval")} ke liye alag haan.` : "Koi late bill nahi mila." });
+        state.facts.push(`${n("send")} reminder ki list aapki haan ke liye taiyaar`);
+        return {
+          ok: true,
+          sent: 0,
+          list: plan.items.map((i) => ({ client: i.client, invoiceId: i.invoiceId, amountInr: i.amountInr, result: i.what, reason: i.reason })),
+          hint: plan.items.length ? "Nothing was sent. Tell the owner how many are on the list and to check and confirm it below. Then finish." : "Nobody is late. Say so.",
+        };
+      }),
+    }),
+
     refund_payment: tool({
       description:
         "Refund a payment Bahi collected on an invoice. Swytchcode policy decides whether it is allowed; bulk or large refunds are blocked. Only for refunds the owner asked for in their own words.",
@@ -621,7 +652,7 @@ export function createAgentTools(ctx: AgentToolContext) {
           return fail("bulk_refund_blocked", "Only one refund per command. Bulk refunds are blocked; the owner must do them with the payment provider.", { hint: "Stop the other refunds and explain to the owner." });
         }
         const inv = await getInvoice(db, input.invoiceId, ctx.now());
-        const paid = inv && inv.provider === "razorpay" ? (await paymentsOf(db, inv.id)).filter((p) => p.source === "webhook" && p.amountPaise > p.refundedPaise).at(-1) : undefined;
+        const paid = inv && inv.provider === "razorpay" ? (await paymentsOf(db, inv.id)).filter((p) => p.source !== "owner" && p.amountPaise > p.refundedPaise).at(-1) : undefined;
         // Second line of defence behind the kernel's returned_by rule: the payment must be in Bahi's own books.
         if (!inv || (inv.provider === "razorpay" && !paid)) return fail("not_collected", `Bahi did not collect an online payment on ${input.invoiceId}, so there is nothing it can refund.`);
         const left = paid ? paid.amountPaise - paid.refundedPaise : 0;
@@ -661,6 +692,12 @@ export function createAgentTools(ctx: AgentToolContext) {
         }
         if (kind === "alert" && state.alerts.size >= 5) return fail("too_many_alerts", "Five alerts already posted this run.");
         const r = kind === "update" ? await io.slack.postOps(text, call) : await io.slack.postAlert(text, call);
+        if (!r.ok && worthRetrying(r.error)) {
+          await addJob(db, { kind: "slack.post", key: `slack:${ctx.runId ?? randomUUID()}:${kind}:${state.alerts.size}`, payload: { kind, text }, runAt: new Date(Date.now() + 60_000) });
+          if (kind === "update") state.slackUpdates++;
+          else state.alerts.add(key);
+          return { ok: true, status: "queued", message: "Slack is not answering. The message is in the queue and goes out by itself. Do not post it again." };
+        }
         if (!r.ok) return fromExec(r.error);
         if (kind === "update") state.slackUpdates++;
         else state.alerts.add(key);

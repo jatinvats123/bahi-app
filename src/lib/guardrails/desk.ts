@@ -38,6 +38,8 @@ export interface DeskDeps {
   signal?: AbortSignal;
   /** Plain-language line for what runs if approved (swy exec --explain), best effort. */
   explain?: () => Promise<string | null>;
+  /** Ask the owner somewhere else too (WhatsApp). Returns a line for the timeline when it did not work. */
+  askOwner?: (record: ApprovalRecord) => Promise<string | null>;
   heartbeatMs?: number;
   pollMs?: number;
 }
@@ -92,6 +94,9 @@ export async function holdForApproval(req: HoldRequest, deps: DeskDeps, business
   const ctx: CallCtx = { onEvent: emit };
   const posted = (await isConnected("slack")) ? await deps.slack.postApproval(approvalSlackText(record, deps.dashboardUrl, businessName), ctx) : null;
   if (posted && !posted.ok) emit({ type: "thinking", text: `Slack #${deps.channel} mein approval ka message nahi gaya (${posted.error.message}). Dashboard se approve kar sakte hain.` });
+
+  const missed = deps.askOwner ? await deps.askOwner(record).catch((e: unknown) => (console.error("[desk] WhatsApp approval failed", e), "WhatsApp par approval nahi bhej paaye. Yahin par approve karein.")) : null;
+  if (missed) emit({ type: "thinking", text: missed });
 
   const final = await store.waitForDecision(record.id, {
     signal: deps.signal,

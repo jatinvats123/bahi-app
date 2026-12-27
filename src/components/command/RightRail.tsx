@@ -115,7 +115,7 @@ export function RightRail({
         <CardHeader
           id="approvals-title"
           title={t("Approval ka intezaar")}
-          hint={t("{v1} se upar ka invoice Swytchcode rok leta hai jab tak owner approve na kare. Suchna Slack #{approvalsChannel} mein.", { v1: formatINR(approvalThresholdInr), approvalsChannel })}
+          hint={t("{v1} se upar ka bill owner ki haan ke bina nahi jaata. Khabar Slack #{approvalsChannel} mein.", { v1: formatINR(approvalThresholdInr), approvalsChannel })}
         />
         <div aria-live="polite">
           <AnimatePresence initial={false}>

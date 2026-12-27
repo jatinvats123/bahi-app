@@ -8,7 +8,9 @@ import { setDisputed, updateInvoice } from "../store/invoices";
 import { tenantId } from "../tenant";
 import { askOwner, billLine, closeDecisions, getBill, openBills, recordAction, type Bill } from "./books";
 import { classifyReply, CONFIDENT, type ReplyClass, type ReplyClassifier, type ReplyLabel } from "./classify";
-import { paidAtProvider, type PlanPart } from "./remind";
+import { saveCorrection } from "./learning";
+import { suggestPlan } from "./plan-parts";
+import { paidAtProvider } from "./remind";
 import { addDays, dayKey } from "./schedule";
 import { tellOwner } from "./send";
 import { detectLanguage } from "./text";
@@ -79,13 +81,6 @@ async function nameOf(db: Db, customerId: string): Promise<string> {
   return (await db.select({ name: customers.name }).from(customers).where(ownCustomer(customerId)))[0]?.name ?? customerId;
 }
 
-/** Two parts up to 20,000 rupees, three above, 15 days apart, first one in 3 days. */
-export function suggestPlan(leftPaise: number, today: string): PlanPart[] {
-  const n = leftPaise > 20_000_00 ? 3 : 2;
-  const each = Math.floor(leftPaise / n / 10_000) * 10_000 || Math.floor(leftPaise / n);
-  return Array.from({ length: n }, (_, i) => ({ dueOn: addDays(today, 3 + 15 * i), amountPaise: i < n - 1 ? each : leftPaise - each * (n - 1) }));
-}
-
 /** What each label is allowed to do. Called for a confident reading and for the owner's correction. */
 export async function applyLabel(db: Db, io: Integrations, reply: ReplyRow, c: ReplyClass, byOwner = false): Promise<void> {
   const bill = reply.invoiceId ? await getBill(db, reply.invoiceId) : null;
@@ -144,6 +139,7 @@ export async function applyLabel(db: Db, io: Integrations, reply: ReplyRow, c: R
 export async function correctReply(db: Db, io: Integrations, replyId: string, label: ReplyLabel, date: string | null): Promise<boolean> {
   const [row] = await db.update(replies).set({ correctedLabel: label, correctedDate: date, correctedAt: new Date() }).where(ownReply(replyId)).returning();
   if (!row) return false;
+  await saveCorrection(db, row, label);
   await closeDecisions(db, { replyId }, `label: ${label}`);
   if (row.label === "dispute" || row.label === "angry") await clearCustomerPause(db, row.customerId, row.invoiceId);
   const bill = row.invoiceId ? await getBill(db, row.invoiceId) : null;

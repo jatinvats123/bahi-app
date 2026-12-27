@@ -17,6 +17,8 @@
     "smoke:swytch": "node --conditions=react-server --import tsx scripts/smoke-swytch.ts",
     "docs:tools": "tsx scripts/gen-tools-doc.ts",
     "eval:replies": "node --conditions=react-server --import tsx ml/evaluate.ts",
+    "retrain": "node --conditions=react-server --import tsx ml/retrain.ts",
+    "attacks": "node --conditions=react-server --import tsx scripts/attacks.ts",
     "export:corrections": "node --conditions=react-server --import tsx scripts/export-corrections.ts",
     "eval:commands": "node --conditions=react-server --import tsx scripts/eval-commands.ts",
     "eval:agent": "node --conditions=react-server --import tsx scripts/eval-agent.ts",

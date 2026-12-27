@@ -38,7 +38,7 @@ export async function seedFixtures(db: Db, now: Date = new Date()): Promise<void
 export async function reseedFixtures(db: Db, now?: Date): Promise<void> {
   const mine = sql`workspace = ${FIRST_SHOP}`;
   await db.execute(sql`delete from payments where invoice_id in (select id from invoices where ${mine})`);
-  for (const t of ["invoices", "customers", "approvals", "jobs", "settings", "messages", "replies", "decisions", "actions", "connections", "runs"]) await db.execute(sql`delete from ${sql.identifier(t)} where ${mine}`);
+  for (const t of ["approval_links", "invoices", "customers", "approvals", "jobs", "settings", "messages", "replies", "decisions", "actions", "connections", "runs", "receipts", "bulk_plans", "corrections", "provider_calls"]) await db.execute(sql`delete from ${sql.identifier(t)} where ${mine}`);
   await db.execute(sql`delete from events`);
   await seedFixtures(db, now);
 }

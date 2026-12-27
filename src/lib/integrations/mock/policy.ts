@@ -16,6 +16,6 @@ export function mockPolicyCheck(policies: readonly Policy[], tool: string, input
   const d = evaluatePolicies(policies, tool, { ...input, tenant: tenantId() }, history);
   if (d.decision === "allowed") return null;
   const message = `${d.policy.action.message} (mock)`;
-  if (isApprovalGate(d.policy.id)) return { kind: "approval_required", approvalVia: "bahi", policyId: d.policy.id, message };
+  if (isApprovalGate(d.policy.id)) return { kind: "approval_required", approvalVia: "bahi", policyId: d.policy.id, message, exitCode: 6 };
   return { kind: "policy_blocked", policyId: d.policy.id, message, exitCode: 6, category: "policy_denied" };
 }

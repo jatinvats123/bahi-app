@@ -41,6 +41,7 @@ The four calls (create, find, fetch, cancel a link, and refund) are a hand-writt
 3. "When a message comes in": POST to `<BAHI_PUBLIC_URL>/api/webhooks/twilio`. The address must match `BAHI_PUBLIC_URL` exactly.
 4. Add `"phone": "+91..."` to clients in `data/clients.local.json`, then `npm run policies:sync`.
 5. Outside WhatsApp's 24-hour window an approved template is needed (`TWILIO_REMINDER_TEMPLATE_SID`). Without one, those reminders go by email.
+6. Approvals on WhatsApp: send Bahi any message from your own number once a day, or set `TWILIO_APPROVAL_TEMPLATE_SID`. The link in the message lasts as long as the approval (`APPROVAL_TIMEOUT_SEC`, 300 seconds by default; 1800 suits a phone better).
 
 ## 0b. Docker (always-on server, or Windows with Smart App Control)
 

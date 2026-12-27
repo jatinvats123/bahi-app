@@ -1,4 +1,6 @@
 import { getEnv } from "../../env";
+import { approvalProblem, EXACT_APPROVAL_ID } from "../../guardrails/bind";
+import { blockedText } from "../live-call";
 import { istDateKey } from "../../format";
 import { preview } from "../slack/parse";
 import { LEDGER_TITLE } from "../notion/parse";
@@ -24,13 +26,16 @@ const DAY_MS = 86_400_000;
 export function createRazorpayMock(): RazorpayAdapter {
   const missing = (id: string) => failure<never>({ kind: "not_found", message: `Razorpay: ${id} not found`, httpStatus: 404 });
   return {
-    createLink: (input, ctx) =>
-      mockCall("razorpayCreateLink", ctx, `${input.clientName}, Rs ${input.amountPaise / 100}`, () => {
+    createLink: async (input, ctx) => {
+      const wrong = await approvalProblem(input.approvalStamp, { referenceId: input.referenceId, clientId: input.clientId, amountInr: input.amountPaise / 100 });
+      if (wrong) return failure(blockedText("razorpayCreateLink", wrong, ctx, EXACT_APPROVAL_ID));
+      return mockCall("razorpayCreateLink", ctx, `${input.clientName}, Rs ${input.amountPaise / 100}`, () => {
         const id = nextId("plink_mock_");
         const link = { id, referenceId: input.referenceId, status: "created", amountPaise: input.amountPaise, paidPaise: 0, currency: input.currency, url: `https://rzp.io/i/${id}`, paymentIds: [] };
         mockWorld().links.set(id, link);
         return success({ ...link });
-      }, { body: linkCreateBody(input) }),
+      }, { body: linkCreateBody(input) });
+    },
     findLink: (referenceId, ctx) => mockCall("razorpayFindLink", ctx, referenceId, () => success([...mockWorld().links.values()].find((l) => l.referenceId === referenceId) ?? null)),
     getLink: (id, ctx) =>
       mockCall("razorpayGetLink", ctx, id, () => {
@@ -51,8 +56,10 @@ export function createRazorpayMock(): RazorpayAdapter {
 
 export function createPaypalMock(): PaypalAdapter {
   return {
-    createInvoice: (input, ctx) =>
-      mockCall("paypalCreateInvoice", ctx, input.clientName, () => {
+    createInvoice: async (input, ctx) => {
+      const wrong = await approvalProblem(input.approvalMemo, { referenceId: input.intentKey ?? "", amountInr: input.amountInr });
+      if (wrong) return failure(blockedText("paypalCreateInvoice", wrong, ctx, EXACT_APPROVAL_ID));
+      return mockCall("paypalCreateInvoice", ctx, input.clientName, () => {
         const id = nextId("INV2-MOCK-");
         const inv = {
           id,
@@ -70,7 +77,8 @@ export function createPaypalMock(): PaypalAdapter {
         };
         mockWorld().invoices.set(id, inv);
         return success(inv);
-      }, { body: invoiceCreateBody(input, { cfg: currency(), businessName: currentShop().name, merchantEmail: getEnv().PAYPAL_MERCHANT_EMAIL }) }),
+      }, { body: invoiceCreateBody(input, { cfg: currency(), businessName: currentShop().name, merchantEmail: getEnv().PAYPAL_MERCHANT_EMAIL }) });
+    },
     sendInvoice: (invoiceId, _opts, ctx) =>
       mockCall("paypalSendInvoice", ctx, invoiceId, () => {
         const inv = mockWorld().invoices.get(invoiceId);

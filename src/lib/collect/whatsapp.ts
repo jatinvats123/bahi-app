@@ -8,6 +8,8 @@ import type { Integrations } from "../integrations/types";
 import { fetchMedia } from "../integrations/twilio/live";
 import type { IncomingWhatsapp } from "../integrations/twilio/parse";
 import { createRunPersister } from "../store/run-persister";
+import { formatINR } from "../format";
+import { getApprovalStore } from "../guardrails/approvals";
 import { setStopped } from "../store/settings";
 import { recordAction } from "./books";
 import { answerDecision, latestDraft } from "./decide";
@@ -87,12 +89,19 @@ export async function runWhatsappIn(db: Db, io: Integrations, messageId: string,
     }
   }
 
+  // A yes in a chat can be typed by anyone holding the phone, so money is only approved with the signed-in link.
+  const waiting = (await getApprovalStore().list()).filter((a) => a.status === "pending");
+  if (waiting.length && /^(haan|han|ha|yes|y|ok|theek hai|approved?|approve (?:kar|karo|kar do|it)|manzoor|haa|haan (?:kar|bhej) do|bhej do)[.! ]*$/i.test(order.trim())) {
+    return say(`${waiting[0]!.client}, ${formatINR(waiting[0]!.amountInr)} ki approval yahan likhne se nahi hoti. Jo link bheja hai use kholkar approve karein, ya Bahi mein: ${getEnv().BAHI_PUBLIC_URL}`);
+  }
+
   const word = order.trim().toLowerCase().replace(/[.! ]+$/, "");
   const agreed = /^(haan|han|ha|yes|y|ok|theek hai|bhej do|haan bhej do|haa)$/.test(word);
   if (agreed || /^(nahi|nahin|no|n|mat bhejo|rehne do)$/.test(word)) {
     const open = await latestDraft(db);
     if (!open) return say("Abhi haan ya nahi ke liye kuch baaki nahi hai.");
     const d = open.payload as Draft;
+    if (agreed && d.warning) return say(`${d.warning} Isliye Bahi mein kholkar hi bhejein: ${getEnv().BAHI_PUBLIC_URL}`);
     if (agreed && !draftReady(d)) return say(`Is draft mein client ya amount saaf nahi. Bahi mein theek karein: ${getEnv().BAHI_PUBLIC_URL}`);
     const r = await answerDecision(db, io, open.id, agreed ? { answer: "yes", draft: { clientId: d.clientId!, amountInr: d.amountInr!, description: d.description, dueOn: d.dueOn } } : { answer: "no" }, { role: "owner" }, now);
     return say(r.message);

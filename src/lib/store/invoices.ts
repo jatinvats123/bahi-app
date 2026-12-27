@@ -11,8 +11,8 @@ import { FIRST_SHOP, GUEST_SHOP, tenantId } from "../tenant";
 /**
  * The ledger. Every read and write of an invoice or payment goes through here, and every query
  * names the current shop (tenantId()), so an id from another shop finds nothing.
- * Money is marked received in exactly two places: applyPayment (a verified webhook) and
- * markPaidByOwner. Nothing else sets paidPaise or the paid statuses.
+ * Money is marked received in exactly two places: applyPayment (a verified webhook, or the same
+ * payment found by the hourly check with Razorpay) and markPaidByOwner. Nothing else sets paidPaise or the paid statuses.
  */
 
 export type Provider = InvoiceRow["provider"];
@@ -151,7 +151,7 @@ export type ApplyResult = "applied" | "duplicate" | "ignored" | "unknown_invoice
  * One verified webhook, in one transaction: remember the event id, add the payment, update the
  * invoice. A repeated event id or payment id changes nothing.
  */
-export async function applyPayment(db: Db, e: PaymentEvent): Promise<{ result: ApplyResult; invoiceId: string | null }> {
+export async function applyPayment(db: Db, e: PaymentEvent, source: "webhook" | "check" = "webhook"): Promise<{ result: ApplyResult; invoiceId: string | null }> {
   const workspace = tenantId();
   // Event ids are unique per Razorpay account, so another shop's account must not be able to use one up.
   const eventId = workspace === FIRST_SHOP || workspace === GUEST_SHOP ? e.eventId : `${workspace}:${e.eventId}`;
@@ -171,7 +171,7 @@ export async function applyPayment(db: Db, e: PaymentEvent): Promise<{ result: A
 
     await tx
       .insert(payments)
-      .values({ id: e.payment.id, invoiceId: inv.id, provider: "razorpay", amountPaise: e.payment.amountPaise, method: e.payment.method, source: "webhook", paidAt: e.payment.paidAt })
+      .values({ id: e.payment.id, invoiceId: inv.id, provider: "razorpay", amountPaise: e.payment.amountPaise, method: e.payment.method, source, paidAt: e.payment.paidAt })
       .onConflictDoNothing();
     const [total] = await tx.select({ paid: sql<string>`coalesce(sum(${payments.amountPaise}), 0)` }).from(payments).where(eq(payments.invoiceId, inv.id));
     // Webhooks can arrive late or out of order, so trust the larger of our sum and the link's own total.

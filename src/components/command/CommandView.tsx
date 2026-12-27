@@ -153,8 +153,9 @@ export function CommandView({
     };
   }, [toast, t]);
 
-  const { view, phase, busy, problem, start, stop } = useRun({ onFinished: () => void loadBrief(true) });
   const home = useHome();
+  const refreshHome = home.refresh;
+  const { view, phase, busy, problem, start, stop } = useRun({ onFinished: () => { void loadBrief(true); refreshHome(); } });
   const desk = useApprovals();
   const speech = useSpeech();
 

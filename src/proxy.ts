@@ -16,8 +16,9 @@ export function proxy(request: NextRequest) {
   if (crossSite(request)) return NextResponse.json({ error: "cross-site request refused" }, { status: 403 });
   const headers = new Headers(request.headers);
   headers.delete("x-bahi-guest");
-  // The visitor demo has its own plain page without the shop's navigation.
-  if (request.nextUrl.pathname === "/live") headers.set("x-bahi-guest", "1");
+  // Pages for visitors have no shop navigation.
+  const { pathname } = request.nextUrl;
+  if (pathname === "/live" || pathname === "/attack" || pathname.startsWith("/receipt/")) headers.set("x-bahi-guest", "1");
   return NextResponse.next({ request: { headers } });
 }
 

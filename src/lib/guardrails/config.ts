@@ -18,7 +18,7 @@ export async function guardrailConfig(db: Db): Promise<GuardrailConfig> {
   const byShop = Map.groupBy(people, (p) => p.shop);
   return {
     ...base,
-    shops: rows.filter((r) => r.shops.id !== GUEST_SHOP).map((r): ShopRules => {
+    shops: rows.filter((r) => r.shops.id !== GUEST_SHOP && !r.shops.id.startsWith("demo_")).map((r): ShopRules => {
       const s = shopFromRows(r.shops.id, r.shops, r.settings ?? undefined);
       const mine = byShop.get(s.id) ?? [];
       return {

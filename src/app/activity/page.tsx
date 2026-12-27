@@ -84,7 +84,7 @@ async function RunRow({ run }: { run: RunRecord }) {
               &ldquo;{run.command}&rdquo;
             </Link>
             <p className="mt-1 text-[13.5px] text-ink-soft">
-              <span className="font-semibold text-ink">{STATUS_TEXT[run.status]}.</span> {view.final ?? view.error?.message ?? ""}
+              <span className="font-semibold text-ink">{t(STATUS_TEXT[run.status])}.</span> {t(view.final ?? view.error?.message ?? "")}
             </p>
           </div>
           {view.stamp ? <Stamp kind={view.stamp} size="sm" animate={false} className="mt-1 shrink-0" /> : null}
@@ -164,7 +164,7 @@ export default function ActivityPage() {
       <div className="pb-16">
         <PageHeader
           title={t("Activity")}
-          lead={t("Har run ka poora record: kya samjha, kaunsa tool chala, policy ne kya kaha, aur nateeja.")}
+          lead={t("Har kaam ka poora record: kya samjha, kya kiya, niyam ne kya kaha, aur nateeja.")}
         />
 
         {source === "fixtures" ? (

@@ -28,7 +28,7 @@ export async function createFirstShop(db: Db): Promise<void> {
   if (env.SWYTCH_MODE === "mock") {
     // The sample shop has everything connected; shops made in mock mode start with nothing, like real ones.
     await db.insert(connections).values(["razorpay", "paypal", "gmail", "slack", "twilio", "notion"].map((provider) => ({ workspace: FIRST_SHOP, provider, status: "connected" as const }))).onConflictDoNothing();
-    await db.insert(connections).values({ workspace: GUEST_SHOP, provider: "razorpay", status: "connected" }).onConflictDoNothing();
+    await db.insert(connections).values(["razorpay", "twilio"].map((provider) => ({ workspace: GUEST_SHOP, provider, status: "connected" as const }))).onConflictDoNothing();
     return;
   }
   await importOldRuns(db);

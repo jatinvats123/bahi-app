@@ -10,6 +10,7 @@ import type { CallInput, PastCall } from "../../guardrails/policies";
 import { stopProblem } from "../../guardrails/stop";
 import { failure, type Outcome } from "../result";
 import { isConnected } from "../../store/connections";
+import { noteCall } from "../../store/provider-calls";
 import { FIRST_SHOP, tenantId } from "../../tenant";
 import { mockPolicies, mockPolicyCheck } from "./policy";
 import { NOTION_STATUS_FROM_APP, type CallCtx, type EmailMessage, type LedgerRow, type PaymentLink, type PaypalInvoice, type SlackPost } from "../types";
@@ -185,7 +186,7 @@ export async function mockCall<T>(key: ToolKey, ctx: CallCtx | undefined, summar
   const policies = policyInput ? await mockPolicies() : [];
   const missing: ExecError | null = (await isConnected(def.integration)) ? null : { kind: "not_connected", category: "tenant_not_connected", message: `${INTEGRATION_LABEL[def.integration]} is not connected for this shop (mock)`, retryable: false };
   const blocked = (await stopProblem(def)) ?? missing ?? (policyInput ? mockPolicyCheck(policies, def.id, policyInput, mockWorld().history) : null);
-  if (policyInput && !blocked) mockWorld().history.push({ tool: def.id, input: policyInput, at: Date.now() });
+  if (policyInput && !blocked) mockWorld().history.push({ tool: def.id, input: { ...policyInput, tenant: tenantId() }, at: Date.now() });
   let out: Outcome<T>;
   if (blocked) {
     out = failure(blocked, 0);
@@ -197,6 +198,7 @@ export async function mockCall<T>(key: ToolKey, ctx: CallCtx | undefined, summar
     }
   }
   out = { ...out, ms: blocked ? 0 : ms };
+  await noteCall(def.integration, out.ok ? null : out.error);
   if (!out.ok) {
     const err: ExecError = out.error;
     if (err.kind === "policy_blocked") emit?.({ type: "policy", callId, decision: "blocked", policyId: err.policyId ?? "unknown", message: err.message, exitCode: err.exitCode ?? null });

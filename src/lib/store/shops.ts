@@ -1,6 +1,6 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { and, eq, gt, isNull, ne } from "drizzle-orm";
+import { and, eq, gt, isNull, ne, notLike } from "drizzle-orm";
 import { keyedHash, open, seal } from "../auth/secret";
 import type { Db } from "../db/client";
 import { invites, members, shops, user, type ShopRow } from "../db/schema";
@@ -76,5 +76,5 @@ export async function joinShop(db: Db, userId: string, token: string): Promise<"
 
 /** Every shop the job worker looks after. */
 export async function allShopIds(db: Db): Promise<string[]> {
-  return (await db.select({ id: shops.id }).from(shops).where(ne(shops.id, "guest")).orderBy(shops.createdAt)).map((s) => s.id);
+  return (await db.select({ id: shops.id }).from(shops).where(and(ne(shops.id, "guest"), notLike(shops.id, "demo\\_%"))).orderBy(shops.createdAt)).map((s) => s.id);
 }

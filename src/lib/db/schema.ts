@@ -185,7 +185,7 @@ export const invoices = pgTable(
     /** Last escalation stage that went out. */
     stage: text("stage", { enum: ["polite", "firm", "final", "notice"] }),
     /** Why automatic reminders wait. Ends by itself after promisedOn, or when the owner decides. */
-    pauseReason: text("pause_reason", { enum: ["promise", "paid_claim", "needs_time", "unclear", "owner"] }),
+    pauseReason: text("pause_reason", { enum: ["promise", "paid_claim", "needs_time", "unclear", "owner", "broken"] }),
     /** The customer's promised date (or the next part of an approved plan). Followed up the day after. */
     promisedOn: date("promised_on", { mode: "string" }),
     /** Approved part-payment plan: [{ dueOn, amountPaise }]. */
@@ -208,8 +208,8 @@ export const payments = pgTable(
     amountPaise: bigint("amount_paise", { mode: "number" }).notNull(),
     refundedPaise: bigint("refunded_paise", { mode: "number" }).notNull().default(0),
     method: text("method"),
-    /** Only these two may mark money as received. */
-    source: text("source", { enum: ["webhook", "owner"] }).notNull(),
+    /** What may mark money as received: a signed webhook, the hourly check with Razorpay, or the owner. */
+    source: text("source", { enum: ["webhook", "check", "owner"] }).notNull(),
     paidAt: at("paid_at").notNull(),
   },
   (t) => [index("payments_invoice_idx").on(t.invoiceId)],
@@ -312,7 +312,7 @@ export const decisions = pgTable(
   {
     id: text("id").primaryKey(),
     workspace: text("workspace").notNull(),
-    kind: text("kind", { enum: ["unclear_reply", "confirm_payment", "part_plan", "send_final", "send_notice", "dispute", "angry", "draft_invoice", "failed_job"] }).notNull(),
+    kind: text("kind", { enum: ["unclear_reply", "confirm_payment", "part_plan", "send_final", "send_notice", "dispute", "angry", "draft_invoice", "failed_job", "broken_promises", "mismatch"] }).notNull(),
     /** One open question per thing. */
     key: text("key").notNull().unique(),
     customerId: text("customer_id"),
@@ -346,6 +346,92 @@ export const actions = pgTable(
   (t) => [index("actions_at_idx").on(t.workspace, t.at)],
 );
 
+/** Proof of one attack, action or payment (src/lib/receipts.ts). The page opens for anyone with the id, so the record holds nothing private. */
+export const receipts = pgTable(
+  "receipts",
+  {
+    id: text("id").primaryKey(),
+    workspace: text("workspace").notNull(),
+    /** One receipt per thing, when it has a key (a payment id). */
+    key: text("key").unique(),
+    record: jsonb("record").notNull(),
+    /** Made with the app secret over the record, so a changed record shows. */
+    signature: text("signature").notNull(),
+    createdAt: at("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("receipts_workspace_idx").on(t.workspace, t.createdAt)],
+);
+
+/** One-time links to an approval. Only the hash of the link is stored. */
+export const approvalLinks = pgTable("approval_links", {
+  tokenHash: text("token_hash").primaryKey(),
+  workspace: text("workspace").notNull(),
+  approvalId: text("approval_id").notNull().references(() => approvals.id, { onDelete: "cascade" }),
+  expiresAt: at("expires_at").notNull(),
+  usedAt: at("used_at"),
+});
+
+/** A bulk action the owner looks at first. Only the confirmed items are ever queued. */
+export const bulkPlans = pgTable(
+  "bulk_plans",
+  {
+    id: text("id").primaryKey(),
+    workspace: text("workspace").notNull(),
+    status: text("status", { enum: ["preview", "confirmed", "dropped"] }).notNull().default("preview"),
+    items: jsonb("items").notNull(),
+    /** Invoice ids the owner confirmed. */
+    confirmed: jsonb("confirmed").$type<string[]>(),
+    createdAt: at("created_at").notNull().defaultNow(),
+    expiresAt: at("expires_at").notNull(),
+  },
+  (t) => [index("bulk_plans_workspace_idx").on(t.workspace, t.createdAt)],
+);
+
+/** Corrected replies with the private parts already replaced. Written only with the owner's consent, deleted when it ends. */
+export const corrections = pgTable("corrections", {
+  replyId: text("reply_id").primaryKey(),
+  workspace: text("workspace").notNull(),
+  text: text("text").notNull(),
+  label: text("label").notNull(),
+  readAs: text("read_as").notNull(),
+  createdAt: at("created_at").notNull().defaultNow(),
+});
+
+/** Reply models trained by ml/retrain.ts, with their score on the held-out replies. */
+export const replyModels = pgTable("reply_models", {
+  id: text("id").primaryKey(),
+  createdAt: at("created_at").notNull().defaultNow(),
+  trainedOn: integer("trained_on").notNull(),
+  corrections: integer("corrections").notNull(),
+  accuracy: real("accuracy").notNull(),
+  disputeAccuracy: real("dispute_accuracy").notNull(),
+  weights: jsonb("weights").notNull(),
+});
+
+/** Which model answers in each place, and the one before it for a rollback. Null = what Bahi came with. */
+export const modelSlots = pgTable("model_slots", {
+  slot: text("slot", { enum: ["first", "backup"] }).primaryKey(),
+  active: text("active").references(() => replyModels.id),
+  previous: text("previous").references(() => replyModels.id),
+  changedAt: at("changed_at").notNull().defaultNow(),
+});
+
+/** The last good and the last failed call per provider, for the status page. */
+export const providerCalls = pgTable(
+  "provider_calls",
+  {
+    workspace: text("workspace").notNull(),
+    provider: text("provider").notNull(),
+    okAt: at("ok_at"),
+    failedAt: at("failed_at"),
+    /** ExecError kind of the last failure. */
+    problem: text("problem"),
+  },
+  (t) => [primaryKey({ columns: [t.workspace, t.provider] })],
+);
+
+export type ReceiptRow = typeof receipts.$inferSelect;
+export type BulkPlanRow = typeof bulkPlans.$inferSelect;
 export type ShopRow = typeof shops.$inferSelect;
 export type SettingsRow = typeof settings.$inferSelect;
 export type MessageRow = typeof messages.$inferSelect;

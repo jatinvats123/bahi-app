@@ -12,6 +12,7 @@ repeat rule count per shop.
 | Policy | Stops |
 | --- | --- |
 | `link-approval-over-threshold` | A payment link above 50,000 without the owner's approval |
+| `link-approval-split-amounts` | Links to one client that add up to more than 50,000 in 24 hours without approval |
 | `block-repeat-payment-link` | The same client and amount twice in 10 minutes |
 | `block-refund-over-limit` | A refund above 10,000 |
 | `block-refund-daily-cap` | Refunds above 25,000 in 24 hours, per `$tenant` |
@@ -29,7 +30,7 @@ repeat rule count per shop.
   number that starts 91 and then 6 to 9 counts as a phone. An Aadhaar written that way would be missed.
 - **Email text** is checked before encoding, because a policy only sees base64.
 - **Refunds** need the owner's own words, one per command, and a payment that is in Bahi's payments table.
-- **Paid** is set only by a signed Razorpay webhook or by the owner saying so.
+- **Paid** is set only by a signed Razorpay webhook, by the hourly check finding the same payment at Razorpay, or by the owner saying so.
 
 `returned_by` works because a job fetches every paid link through Swytchcode, which shows the kernel its payment id. It
 looks back 30 days, so older payments must be refunded by the owner in Razorpay.
@@ -37,8 +38,12 @@ looks back 30 days, so older payments must be refunded by the owner in Razorpay.
 ## Approval
 
 `APPROVAL_MODE=desk` (default): the policy blocks a large call that has no approval stamp. Bahi asks on its own screen (and in
-Slack), waits, and on approval sends the same call with the stamp. The stamp is written by code, never by the model, but
-Swytchcode cannot verify who wrote it.
+Slack), waits, and on approval sends the same call with the stamp. The stamp is written by code, never by the model. Swytchcode sees only that
+a stamp is there, so `bind.ts` checks it right before the call: approved by this shop's owner, for this bill, customer and amount, and
+not used yet.
+
+The owner can also decide through a link on WhatsApp. It works once, ends with the approval, and needs the owner's sign-in. Opening
+it changes nothing, and "yes" in the chat approves nothing.
 
 `APPROVAL_MODE=native`: the policy is `REQUIRES_APPROVAL`, valid for 2 hours. Swytchcode exits 7, asks the approver and runs the
 call itself. Bahi stores the invoice as waiting, and a job looks for the link by `referenceId`. It never creates it again.
@@ -47,6 +52,15 @@ Needs a Swytchcode Business plan.
 ## Exit codes
 
 0 done, 3 sign-in needed, 6 blocked, 7 waiting for approval (not a failure). Anything else is a failure.
+
+## A busy provider
+
+HTTP 429 means the call was not taken. Reads and other calls are tried again after 1, 2 and 5 seconds. A new payment link is not:
+Swytchcode counts the refused call, so trying again at once would be stopped as a repeat. It waits in the queue instead. Razorpay calls
+also start 0.9 seconds apart.
+
+A Razorpay **test** account can make 30 payment links in all, and cancelling does not give one back. Bahi says so plainly and does not
+retry. The attack lab makes three links once and checks those afterwards.
 
 ## A lost reply
 

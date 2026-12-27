@@ -33,6 +33,7 @@ import type { Integration, RunStatus } from "@/lib/events";
 import { formatDateIST, formatDuration, formatTimeIST } from "@/lib/format";
 import type { RunView, TimelineEntry, ToolEntry } from "@/lib/run-reducer";
 import { useT } from "@/lib/i18n/client";
+import type { Translate } from "@/lib/i18n/core";
 
 const INTEGRATION_ICON: Record<Integration, Icon> = {
   razorpay: CurrencyInrIcon,
@@ -74,24 +75,24 @@ function humanLabel(label: string): string {
 }
 
 /** Plain-text line for the aria-live region. */
-function announce(entry: TimelineEntry): string {
+function announce(entry: TimelineEntry, t: Translate): string {
   switch (entry.kind) {
     case "started":
-      return `Kaam shuru: ${entry.command}`;
+      return `${t("Baat sun li")}: ${entry.command}`;
     case "intent":
-      return `Samjha: ${humanLabel(entry.label)}`;
+      return `${t("Samjha:")} ${t(humanLabel(entry.label))}`;
     case "thinking":
-      return entry.text;
+      return t(entry.text);
     case "tool":
-      return `${entry.title}. ${entry.result?.summary ?? entry.policy?.message ?? entry.inputSummary}`;
+      return `${t(entry.title)}. ${t(entry.result?.summary ?? entry.policy?.message ?? entry.inputSummary)}`;
     case "guard":
-      return entry.flagged ? `Shak hua, koi action nahi: ${entry.reason}` : entry.reason;
+      return entry.flagged ? `${t("Shak hua: koi action nahi")}: ${t(entry.reason)}` : t(entry.reason);
     case "speak":
-      return entry.text;
+      return t(entry.text);
     case "final":
-      return entry.summary;
+      return t(entry.summary);
     case "error":
-      return `Dikkat: ${entry.message}`;
+      return `${t("Dikkat aayi")}: ${t(entry.message)}`;
   }
 }
 
@@ -153,29 +154,15 @@ function Detail({ children, className = "" }: { children: ReactNode; className?:
 function ToolChips({ e }: { e: ToolEntry }) {
   const t = useT();
   const chips: ReactNode[] = [];
-  if (!e.policy) chips.push(<Chip key="sw">{t("Swytchcode")}</Chip>);
-  else if (e.policy.decision === "allowed") chips.push(<Chip key="sw" tone="paid">{t("Swytchcode: policy ok")}</Chip>);
-  else if (e.policy.decision === "approval_required") chips.push(<Chip key="sw" tone="approval">{t("Swytchcode: approval chahiye")}</Chip>);
-  else chips.push(<Chip key="sw" tone="blocked">{t("Swytchcode: blocked")}</Chip>);
-
-  if (e.policy && e.policy.decision === "blocked") {
-    chips.push(<Chip key="policy" tone="blocked" mono>{e.policy.policyId}</Chip>);
-    if (e.policy.exitCode !== null) chips.push(<Chip key="exit" tone="blocked" mono>{t("exit code")} {e.policy.exitCode}</Chip>);
-  }
-
+  if (e.policy?.decision === "allowed") chips.push(<Chip key="sw" tone="paid">{t("Niyam: theek hai")}</Chip>);
+  else if (e.policy?.decision === "approval_required") chips.push(<Chip key="sw" tone="approval">{t("Aapki approval chahiye")}</Chip>);
+  else if (e.policy) chips.push(<Chip key="sw" tone="blocked">{t("Niyam ne roka")}</Chip>);
   // Approval details live on the ApprovalCard below the entry.
-  for (const tag of e.result?.tags ?? []) {
-    chips.push(
-      <Chip key={`tag-${tag}`} tone="zari">
-        {tag}
-      </Chip>,
-    );
-  }
+  for (const tag of e.result?.tags ?? []) chips.push(<Chip key={`tag-${tag}`} tone="zari">{tag}</Chip>);
   if (e.state === "running") chips.push(<Chip key="run" tone="zari"><span className="animate-pulse">{t("chal raha hai")}</span></Chip>);
   if (e.result) chips.push(<Chip key="ms" mono>{formatDuration(e.result.ms)}</Chip>);
-  if (e.result && e.result.retries > 0) chips.push(<Chip key="retry" tone="zari" mono>{t("retry x")}{e.result.retries}</Chip>);
-  chips.push(<Chip key="tool" mono className="text-ink-faint-text">{e.tool}</Chip>);
-  return <div className="mt-2 flex flex-wrap gap-1.5">{chips}</div>;
+  if (e.result && e.result.retries > 0) chips.push(<Chip key="retry" tone="zari">{t("{n} baar dobara", { n: e.result.retries })}</Chip>);
+  return chips.length ? <div className="mt-2 flex flex-wrap gap-1.5">{chips}</div> : null;
 }
 
 function Entry({ entry, status, recorded, approvalPath }: { entry: TimelineEntry; status: RunView["status"]; recorded: boolean; approvalPath?: string }) {
@@ -188,7 +175,7 @@ function Entry({ entry, status, recorded, approvalPath }: { entry: TimelineEntry
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             <Chip>{entry.inputMode === "voice" ? t("Awaaz se") : t("Likh ke")}</Chip>
             {entry.replay ? (
-              <Chip tone="approval">{t("RECORDED:")} {entry.replay.scenario}</Chip>
+              <Chip tone="approval">{t("Recorded run")}</Chip>
             ) : entry.mode === "mock" ? (
               <Chip tone="pending">{t("Mock run")}</Chip>
             ) : (
@@ -202,9 +189,6 @@ function Entry({ entry, status, recorded, approvalPath }: { entry: TimelineEntry
         <Row entry={entry} icon={BrainIcon}>
           <Verb>{t("Samjha:")} {t(humanLabel(entry.label))}</Verb>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
-            <Chip mono>
-              {t("LLM:")} {formatDuration(entry.ms)}
-            </Chip>
             <Chip mono>{Math.round(entry.confidence * 100)}{t("% yakeen")}</Chip>
           </div>
         </Row>
@@ -212,7 +196,7 @@ function Entry({ entry, status, recorded, approvalPath }: { entry: TimelineEntry
     case "thinking":
       return (
         <Row entry={entry} icon={NotePencilIcon} quiet>
-          <p className="pt-1 font-serif text-[15px] leading-relaxed text-ink-soft italic">{entry.text}</p>
+          <p className="pt-1 font-serif text-[15px] leading-relaxed text-ink-soft italic">{t(entry.text)}</p>
         </Row>
       );
     case "tool": {
@@ -265,9 +249,9 @@ function Entry({ entry, status, recorded, approvalPath }: { entry: TimelineEntry
       return (
         <Row entry={entry} icon={ShieldWarningIcon} tone={entry.flagged ? "text-blocked-ink" : "text-paid-ink"}>
           <Verb>{entry.flagged ? t("Shak hua: koi action nahi") : t("Guard: sab theek")}</Verb>
-          <Detail>{entry.reason}</Detail>
+          <Detail>{t(entry.reason)}</Detail>
           <div className="mt-2 flex flex-wrap gap-1.5">
-            <Chip tone={entry.flagged ? "blocked" : "paid"}>{entry.source === "llm" ? t("LLM guard") : t("Rules")}</Chip>
+            <Chip tone={entry.flagged ? "blocked" : "paid"}>{t("Bahi ki jaanch")}</Chip>
           </div>
         </Row>
       );
@@ -275,14 +259,14 @@ function Entry({ entry, status, recorded, approvalPath }: { entry: TimelineEntry
       return (
         <Row entry={entry} icon={SpeakerHighIcon} tone="text-bahi-ink">
           <Verb>{t("Bola")}</Verb>
-          <p className="mt-1 border-l-2 border-bahi/50 pl-3 font-serif text-[16px] leading-relaxed text-ink italic">{entry.text}</p>
+          <p className="mt-1 border-l-2 border-bahi/50 pl-3 font-serif text-[16px] leading-relaxed text-ink italic">{t(entry.text)}</p>
         </Row>
       );
     case "final":
       return (
         <Row entry={entry} icon={SealCheckIcon} tone={status === "completed" ? "text-paid-ink" : "text-blocked-ink"}>
           <Verb>{(status !== "idle" && t(FINAL_VERB[status] ?? "Kaam poora")) || t("Kaam poora")}</Verb>
-          <Detail className="text-ink">{entry.summary}</Detail>
+          <Detail className="text-ink">{t(entry.summary)}</Detail>
         </Row>
       );
     case "error":
@@ -400,7 +384,7 @@ export function RunTimeline({
       ) : null}
 
       <div aria-live="polite" className="sr-only">
-        {last ? announce(last) : ""}
+        {last ? announce(last, t) : ""}
       </div>
     </section>
   );

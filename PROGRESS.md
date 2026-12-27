@@ -12,6 +12,45 @@ Running log across phases. Update at the end of every phase (see CLAUDE.md secti
 - [-] 6. Laya System-1 layer (optional): **skipped** by decision (26 Sep); Laya removed from UI, env and docs
 - [x] **7. Demo hardening and submission** (26 Sep 2026): `demo:reset`, failure drills, network hardening, README + architecture diagram, runbook, pitch; S1-S6 verified live after a reset
 
+## Upgrade phase 4: trust, reliability and English (27 Dec 2026)
+
+The first Phase 4 prompt (tasks 1 to 8, attacks a to h) was lost. `docs/PHASE4.md` is a reconstruction; the add-on (tasks 9 to 15) is followed as written.
+
+### Done
+
+- **Attack lab** `/attack` and `npm run attacks`: 15 attacks and 4 normal actions, really run, each with a signed receipt.
+- **Two holes closed**: an approval stamp used to pass with any amount, now it belongs to one exact bill; a large bill could be cut into small links, now `link-approval-split-amounts` holds it.
+- **WhatsApp**: bills, receipts and approvals (one-time link, owner's sign-in). A plain "haan" never approves money.
+- **Promise memory**, **list before a bulk reminder**, **retry queue**, **hourly check with Razorpay**, **status page**.
+- **Learning loop**: built-in reply model, retrained on corrections with consent, gate on the 150 held-out replies, rollback in Settings.
+- **English by default**, also for the sentences Bahi writes. README, submission text and video script.
+
+### Verified
+
+- Live in a separate Docker copy (real CLI 2.28.5, Razorpay test mode): 15 of 15 attacks stopped, 4 of 4 actions worked. The small, large and cancelled links were made by earlier real runs and checked at Razorpay again.
+- Mock: the same, browser tests at desktop and 360 px.
+- Built-in reply model: 78.7% right, 88% of disputes (rules: 48.7%, 44%), so it is the backup. The language model has 93.3% and 100% and stays first.
+
+### Learned (trust these over the docs)
+
+- Swytchcode checks the connected account before any policy, so the visitor shop has a WhatsApp account with a key that is not real.
+- Swytchcode counts a refused call for `repeat` and `sum`: making a link again right after a 429 is blocked as a repeat.
+- A Razorpay test account makes **30 payment links in all**, cancelled ones included. Our live runs used 23 of them.
+
+### Known issues
+
+- The live server on port 3000 still runs the build from before phase 3.
+- Not run: the full WhatsApp cycle and WhatsApp approvals (no Twilio values), a real AI reading of the attack photo and voice note (the Gemini key is disabled at Google), a real missed webhook.
+- Slack and WhatsApp messages to the owner stay Hinglish. In Hindi, sentences Bahi writes itself stay Hinglish.
+- The 150 test labels are still not checked by hand.
+
+### Manual steps for Jatin
+
+1. Razorpay: ask support to raise the 30-link limit, or make a second test account and put its key in `.env`.
+2. Gemini: make a new key at https://aistudio.google.com/apikey and put it in `.env`.
+3. Twilio: fill the Twilio part of `.env`, `OWNER_WHATSAPP` and `BAHI_PUBLIC_URL` (docs/SETUP.md, 0a2).
+4. Update the live server (`docker compose up -d --build`), start the tunnel, then run `docker compose exec bahi npm run retrain` once.
+
 ## Upgrade phase 3: product and custom model (27 Dec 2026)
 
 ### Done

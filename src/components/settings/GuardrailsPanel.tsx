@@ -13,7 +13,7 @@ export async function GuardrailsPanel({ status }: { status: GuardrailStatus }) {
       <CardHeader
         id="guard-title"
         title={t("Guardrails")}
-        hint={t("Swytchcode policies har call se pehle chalti hain, network se pehle. Paisa bina check ke nahi hilta.")}
+        hint={t("Har kaam bahar jaane se pehle in niyamon se guzarta hai. Paisa bina jaanch ke nahi hilta.")}
         action={<ShieldCheckIcon size={20} weight="duotone" className="text-paid-ink" aria-hidden />}
       />
       {status.fileMissing ? (
@@ -43,8 +43,8 @@ export async function GuardrailsPanel({ status }: { status: GuardrailStatus }) {
           <p className="font-serif text-[16px] leading-snug text-ink">{t("Approval kaise hota hai")}</p>
           <p className="mt-1 text-[13.5px] text-ink">
             {status.approvalMode === "desk"
-              ? t("Swytchcode bada payment link rok leta hai. Owner Bahi dashboard (ya Slack link) se approve kare to hi Razorpay tak jaata hai. {v1} minute mein faisla na ho to expire.", { v1: Math.round(status.approvalTimeoutSec / 60) })
-              : t("Swytchcode Slack mein Approve / Deny maangta hai (Swytchcode Business plan chahiye) aur approve hone par khud chalata hai.")}
+              ? t("Bada payment link pehle rukta hai. Owner yahan, Slack ya WhatsApp ke link se approve kare to hi aage jaata hai. {v1} minute mein faisla na ho to khatam.", { v1: Math.round(status.approvalTimeoutSec / 60) })
+              : t("Bada payment link pehle Slack mein approval maangta hai, phir khud chalta hai.")}
           </p>
           <p className="mt-0.5 text-[12.5px] text-ink-soft">
             {t("Mode:")} <span className="num">{t("APPROVAL_MODE=")}{status.approvalMode}</span>
@@ -52,7 +52,7 @@ export async function GuardrailsPanel({ status }: { status: GuardrailStatus }) {
         </li>
         <li className="px-4 py-3.5">
           <p className="font-serif text-[16px] leading-snug text-ink">{t("Duplicate se bachav")}</p>
-          <p className="mt-1 text-[13.5px] text-ink">{t("Swytchcode retry ko safe banata hai; Bahi ki intent key dohraye gaye hukum ko.")}</p>
+          <p className="mt-1 text-[13.5px] text-ink">{t("Wahi kaam do baar bolne par ya network tootne par bhi ek hi baar hota hai.")}</p>
           <p className="mt-0.5 text-[12.5px] text-ink-soft">{t("Ek hi client, amount, kaam aur din ka invoice dobara nahi banega. Reminder: ek invoice par din mein ek.")}</p>
           <ul className="mt-2 space-y-1">
             {paypalIdem.map((i) => (

@@ -1,7 +1,8 @@
 import "server-only";
 import { formatINR } from "../../format";
-import { liveCall } from "../live-call";
-import { success } from "../result";
+import { approvalProblem, EXACT_APPROVAL_ID } from "../../guardrails/bind";
+import { blockedText, liveCall } from "../live-call";
+import { failure, success } from "../result";
 import type { RazorpayAdapter } from "../types";
 import { linkCreateBody, LinkListRawSchema, LinkRawSchema, linkRefundBody, RazorpayRefundRawSchema, toPaymentLink } from "./parse";
 
@@ -9,6 +10,8 @@ import { linkCreateBody, LinkListRawSchema, LinkRawSchema, linkRefundBody, Razor
 export function createRazorpayLive(): RazorpayAdapter {
   return {
     async createLink(input, ctx) {
+      const wrong = await approvalProblem(input.approvalStamp, { referenceId: input.referenceId, clientId: input.clientId, amountInr: input.amountPaise / 100 });
+      if (wrong) return failure(blockedText("razorpayCreateLink", wrong, ctx, EXACT_APPROVAL_ID));
       const r = await liveCall("razorpayCreateLink", { body: linkCreateBody(input) }, LinkRawSchema, { ctx, summary: `${input.clientName}, ${formatINR(input.amountPaise / 100)}`, what: "Razorpay payment link" });
       return r.ok ? success(toPaymentLink(r.value), r.ms) : r;
     },

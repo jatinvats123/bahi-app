@@ -48,11 +48,24 @@ export interface Outgoing {
   emailText?: string;
   /** Values for the approved template, or null when this message has no template. */
   template: Record<string, string> | null;
+  /** The approved template for this kind of message. Left out = the reminder template, null = there is none. */
+  templateSid?: string | null;
+  /** The customer answers by email, so write there first. */
+  prefer?: "whatsapp" | "email";
 }
 
 /** The provider may have sent it although we have no answer. Sending again could message someone twice. */
 function maybeSent(e: ExecError): boolean {
   return e.kind === "timeout" || e.kind === "network" || (e.httpStatus ?? 0) >= 500;
+}
+
+const whatsappReady = (io: Integrations) => io.mode === "mock" || whatsappMissing().length === 0;
+const templateFor = (m: Pick<Outgoing, "templateSid">) => (m.templateSid === undefined ? getEnv().TWILIO_REMINDER_TEMPLATE_SID : (m.templateSid ?? undefined));
+
+/** Can a message reach this customer at all right now? */
+export async function canReach(db: Db, io: Integrations, to: { phone: string | null; email: string }, templateSid?: string | null, now = new Date()): Promise<"whatsapp" | "email" | null> {
+  if (to.phone && whatsappReady(io) && (templateFor({ templateSid }) || (await whatsappWindowOpen(db, to.phone, now)))) return "whatsapp";
+  return to.email && (await isConnected("gmail", db)) ? "email" : null;
 }
 
 export async function deliver(db: Db, io: Integrations, m: Outgoing, now = new Date(), ctx?: CallCtx): Promise<{ channel: "whatsapp" | "email"; how: string }> {
@@ -74,8 +87,9 @@ export async function deliver(db: Db, io: Integrations, m: Outgoing, now = new D
   };
 
   let note = "";
-  if (m.phone && (io.mode === "mock" || whatsappMissing().length === 0)) {
-    const sid = getEnv().TWILIO_REMINDER_TEMPLATE_SID;
+  if (m.prefer === "email" && m.email) note = "email, jahan se customer jawab dete hain";
+  else if (m.phone && whatsappReady(io)) {
+    const sid = templateFor(m);
     const open = await whatsappWindowOpen(db, m.phone, now);
     const content = open ? { text: m.text } : sid && m.template ? { template: { sid, variables: m.template } } : null;
     if (content) {

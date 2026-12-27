@@ -6,8 +6,10 @@ import { extractAmounts } from "../agent/amount";
 import { AGENT_PROVIDER_OPTIONS, createFallbackModel, modelCandidatesFromEnv } from "../agent/model";
 import { suspiciousSignals, wrapUntrusted } from "../agent/untrusted";
 import { getEnv } from "../env";
+import { tenantDb } from "../tenant";
 import { resolveDatePhrase } from "./dates";
 import { REPLY_LABELS, type ReplyClassifier, type ReplyLabel } from "./labels";
+import { activeModel, type Slot } from "./learning";
 import { replyModelFromEnv, withFallback } from "./reply-model";
 
 /**
@@ -96,25 +98,37 @@ export function modelAllowed(): boolean {
   return env.AGENT_MODE === "live" && !env.DEMO_PUBLIC && modelCandidatesFromEnv().length > 0;
 }
 
-function defaultClassifier(): ReplyClassifier {
-  const usual = modelAllowed() ? modelClassifier(createFallbackModel(modelCandidatesFromEnv())) : ruleClassifier;
-  const own = replyModelFromEnv();
-  return own ? withFallback(own.model, usual, own.min) : usual;
+/** Our own trained model in this place (learning.ts), when one has earned it. */
+async function trained(slot: Slot): Promise<ReplyClassifier | null> {
+  const m = await activeModel(tenantDb(), slot).catch((e: unknown) => (console.warn("[replies] trained model could not be loaded", e), null));
+  return m && { name: `bahi:${m.id}`, classify: async (text) => m.ask(text) };
+}
+
+/** Who answers when no language model does: the trained model once it beat the rules, else the rules. */
+const backup = async (): Promise<ReplyClassifier> => (await trained("backup")) ?? ruleClassifier;
+
+async function defaultClassifier(): Promise<ReplyClassifier> {
+  const usual = modelAllowed() ? modelClassifier(createFallbackModel(modelCandidatesFromEnv())) : await backup();
+  const served = replyModelFromEnv();
+  if (served) return withFallback(served.model, usual, served.min);
+  const first = await trained("first");
+  return first ? withFallback(first, usual, CONFIDENT) : usual;
 }
 
 // ---------------------------------------------------------------- the one entry point
 
 export async function classifyReply(text: string, opts: { sentAt: Date; classifier?: ReplyClassifier }): Promise<ReplyClass & { model: string }> {
-  const classifier = opts.classifier ?? defaultClassifier();
+  const classifier = opts.classifier ?? (await defaultClassifier());
   let model = classifier.name;
   let read;
   try {
     read = await classifier.classify(text);
     model = read.by ?? model;
   } catch (e) {
-    console.warn(`[replies] ${classifier.name} did not answer, using rules`, e instanceof Error ? e.message : e);
-    model = ruleClassifier.name;
-    read = await ruleClassifier.classify(text);
+    const other = await backup();
+    console.warn(`[replies] ${classifier.name} did not answer, using ${other.name}`, e instanceof Error ? e.message : e);
+    model = other.name;
+    read = await other.classify(text);
   }
   const out: ReplyClass & { model: string } = { label: read.label, confidence: read.confidence, model };
   // A reply that tries to instruct Bahi is never acted on by itself.

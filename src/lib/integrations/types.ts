@@ -45,6 +45,8 @@ export interface PaymentLink {
   currency: string;
   url: string;
   paymentIds: string[];
+  /** Each payment on the link, for the hourly check. paidAt is an ISO time. */
+  payments?: { id: string; amountPaise: number; method: string | null; status: string; paidAt: string | null }[];
 }
 
 export interface RazorpayAdapter {

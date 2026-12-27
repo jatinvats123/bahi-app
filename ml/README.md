@@ -5,6 +5,18 @@ without it. With it, replies are cheaper to read and stay on your own server.
 
 Results: [`RESULTS.md`](RESULTS.md).
 
+## The built-in model (`npm run retrain`)
+
+`retrain.ts` trains a small model that runs inside Bahi: no GPU, no key, about 10 seconds. It learns from `train.jsonl` and the owners'
+corrections (kept only with consent, already anonymised) and is tested on the same 150 held-out replies. Two places are decided
+separately: `first`, asked before the language model, and `backup`, used when no language model answers. It takes a place only if it is
+right more often **and** finds no fewer disputes. Settings > "Go back to the last one" undoes a switch. `-- --dry` changes nothing.
+
+First run, 27 Dec 2026, no corrections yet: 78.7% right and 88% of disputes found. The fixed rules have 48.7% and 44%, so it became the
+backup. The language model has 93.3% and 100%, so it stays first.
+
+The rest of this file is about a larger model trained with Adaption.
+
 ## Files
 
 | File | What |
@@ -27,13 +39,15 @@ ml/.venv/Scripts/python -m pip install -r ml/requirements.txt
 npm run export:corrections
 ml/.venv/Scripts/python ml/train.py estimate
 ml/.venv/Scripts/python ml/train.py adapt
+ml/.venv/Scripts/python ml/train.py check
 ml/.venv/Scripts/python ml/train.py train
 ml/.venv/Scripts/python ml/train.py status
 ml/.venv/Scripts/python ml/train.py download
 ```
 
 Needs `ADAPTION_API_KEY` (Adaption > Settings > API keys) in `.env.local`. `estimate` starts nothing. `adapt` and `train` use credits,
-and training takes hours. Read a few lines of `data/ready.jsonl` before `train`.
+and training takes hours. `check` keeps only
+added replies whose label a second model (on Groq) agrees with. Read a few lines of `data/ready.jsonl` before `train`.
 
 The base model is `Qwen/Qwen3.5-9B`: small, trainable by AutoScientist, and hosted elsewhere for the untrained comparison.
 

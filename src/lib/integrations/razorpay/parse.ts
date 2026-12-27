@@ -5,7 +5,7 @@ import type { CreateLinkInput, PaymentLink } from "../types";
 
 /** Razorpay JSON -> domain types, request bodies, and webhook verification. Pure. */
 
-const LinkPaymentSchema = z.object({ payment_id: z.string(), amount: z.coerce.number(), method: z.string().nullish(), status: z.string().nullish() }).loose();
+const LinkPaymentSchema = z.object({ payment_id: z.string(), amount: z.coerce.number(), method: z.string().nullish(), status: z.string().nullish(), created_at: z.coerce.number().nullish() }).loose();
 
 export const LinkRawSchema = z
   .object({
@@ -33,6 +33,7 @@ export function toPaymentLink(raw: z.infer<typeof LinkRawSchema>): PaymentLink {
     currency: raw.currency,
     url: raw.short_url,
     paymentIds: (raw.payments ?? []).map((p) => p.payment_id),
+    payments: (raw.payments ?? []).map((p) => ({ id: p.payment_id, amountPaise: p.amount, method: p.method ?? null, status: p.status ?? "unknown", paidAt: p.created_at ? new Date(p.created_at * 1000).toISOString() : null })),
   };
 }
 
