@@ -51,7 +51,7 @@ npm run attacks
 
 ## How it is built
 
-Next.js, Vercel AI SDK (Gemini, then Groq), Postgres with Drizzle, Swytchcode CLI 2.28. Swytchcode runs every call to Razorpay, PayPal,
+Next.js, Vercel AI SDK (Gemini or Groq; either key alone is enough), Postgres with Drizzle, Swytchcode CLI 2.28. Swytchcode runs every call to Razorpay, PayPal,
 Gmail, Slack, WhatsApp (Twilio) and Notion for the shop it belongs to (`--tenant`). The eleven policies in
 [`policies/india-smb`](policies/india-smb/README.md) are tested inside the file and can be copied into other projects.
 

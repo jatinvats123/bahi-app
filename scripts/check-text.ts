@@ -95,7 +95,7 @@ const UNSEEN = /\.test\.|\/(attacks|i18n|replay|integrations\/(notion|paypal|moc
 /** Files above with some sentences that are shown. */
 const PARTLY = ["src/lib/collect/ask-owner.ts", "src/lib/guardrails/ask-owner.ts", "src/lib/agent/tools.ts", "src/lib/agent/orchestrator.ts"].filter((f) => existsSync(f));
 const HINDI = /\b(hai|hain|ka|ki|ke|ko|se|nahi|mein|par|aap\w*|gaya|liye|wad[ae]|roka|abhi|din|bina|haan|baar|sirf|bheja|kiya)\b/i;
-const NOT_SHOWN = /^(Namaste|Faisla yahan|Link \{1\} tak|Wajah|Approval chahiye|Rok diya gaya \(|\{1\} ka \{2\} ka invoice|\{1\} reminder ki list|policy ne roka|Aaj ke wade|Aapke faisle: |Aana baaki|Is mahine umeed|Late: |sabse purana|Vivaad: \{1\}\. Customer|\{1\} naraz lag|Payment aaya: |Poora paid|Baaki |Vivaad mein|team ko Slack|\{1\} Slack alert|\{1\} ka invoice|approve nahi hua|approval ke bina expire|Ho gaya:|bheja ja chuka|approval ke liye ruka|der laga|busy hai|tak pahunch nahi|ne jawab nahi|ki key kaam|wad[ae] to[ot])/;
+const NOT_SHOWN = /^(Namaste|Hinglish in Roman|Faisla yahan|Link \{1\} tak|Wajah|Approval chahiye|Rok diya gaya \(|\{1\} ka \{2\} ka invoice|\{1\} reminder ki list|policy ne roka|Aaj ke wade|Aapke faisle: |Aana baaki|Is mahine umeed|Late: |sabse purana|Vivaad: \{1\}\. Customer|\{1\} naraz lag|Payment aaya: |Poora paid|Baaki |Vivaad mein|team ko Slack|\{1\} Slack alert|\{1\} ka invoice|approve nahi hua|approval ke bina expire|Ho gaya:|bheja ja chuka|approval ke liye ruka|der laga|busy hai|tak pahunch nahi|ne jawab nahi|ki key kaam|wad[ae] to[ot])/;
 const saidEn = JSON.parse(readFileSync("src/locales/said.en.json", "utf8")) as Record<string, string>;
 const say = saidTranslator(saidEn, dicts.en);
 const unsaid: string[] = [];

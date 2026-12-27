@@ -3,7 +3,7 @@ import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createGroq } from "@ai-sdk/groq";
 import { APICallError, type LanguageModelV4, type LanguageModelV4CallOptions } from "@ai-sdk/provider";
 import { getEnv } from "../env";
-import { DEFAULT_GEMINI_MODELS, DEFAULT_GROQ_MODELS } from "./defaults";
+import { DEFAULT_GEMINI_MODELS, DEFAULT_GROQ_MODELS, GROQ_SPEECH_MODEL, GROQ_VISION_MODEL } from "./defaults";
 
 export { DEFAULT_GEMINI_MODELS, DEFAULT_GROQ_MODELS };
 
@@ -107,6 +107,9 @@ export function isDailyQuota(err: unknown): boolean {
  * is not retried (and does not add latency) on every step of every run.
  */
 const cooldowns = new Map<string, number>();
+
+/** Out of quota or refused a short while ago. */
+export const coolingDown = (name: string): boolean => (cooldowns.get(name) ?? 0) > Date.now();
 
 export function resetModelCooldowns(): void {
   cooldowns.clear();
@@ -251,7 +254,11 @@ export function createFallbackModel(
         const reason = t.timedOut() ? "timeout" : classifyModelError(err);
         const daily = reason === "rate_limit" && isDailyQuota(err);
         if (daily) cooldowns.set(c.name, Date.now() + DAILY_QUOTA_COOLDOWN_MS);
-        if (reason === "auth" && c.keyGroup) deadKeys.add(c.keyGroup);
+        if (reason === "auth" && c.keyGroup) {
+          deadKeys.add(c.keyGroup);
+          // A refused key stays refused: leave that provider alone for a while instead of asking on every step.
+          for (const x of candidates) if (x.keyGroup === c.keyGroup) cooldowns.set(x.name, Date.now() + DAILY_QUOTA_COOLDOWN_MS);
+        }
         attempts.push({
           name: c.name,
           index: i,
@@ -310,6 +317,21 @@ export function modelCandidatesFromEnv(): ModelCandidate[] {
     modelList(env.GROQ_MODEL, DEFAULT_GROQ_MODELS).forEach((id, i) => out.push({ name: i === 0 ? "groq" : `groq-${i + 1}`, label: `Groq ${id}`, model: groq(id), keyGroup: "groq" }));
   }
   return out;
+}
+
+/** Models that can look at a picture, in order. */
+export function visionCandidatesFromEnv(): ModelCandidate[] {
+  const key = getEnv().GROQ_API_KEY;
+  return [
+    ...modelCandidatesFromEnv().filter((c) => c.name.startsWith("gemini")),
+    ...(key ? [{ name: "groq-vision", label: `Groq ${GROQ_VISION_MODEL}`, model: createGroq({ apiKey: key })(GROQ_VISION_MODEL), keyGroup: "groq" }] : []),
+  ];
+}
+
+/** Turns speech into text; null without a Groq key. */
+export function speechModelFromEnv() {
+  const key = getEnv().GROQ_API_KEY;
+  return key ? createGroq({ apiKey: key }).transcription(GROQ_SPEECH_MODEL) : null;
 }
 
 /**

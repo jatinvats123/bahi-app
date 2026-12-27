@@ -31,6 +31,12 @@ The first Phase 4 prompt (tasks 1 to 8, attacks a to h) was lost. `docs/PHASE4.m
 - Mock: the same, browser tests at desktop and 360 px.
 - Built-in reply model: 78.7% right, 88% of disputes (rules: 48.7%, 44%), so it is the backup. The language model has 93.3% and 100% and stays first.
 
+### Groq alone (27 Dec 2026, evening)
+
+- Google suspended the Gemini project, an appeal is filed. Bahi now runs on the Groq key alone, photos and voice notes included. The real attack photo was read with its hidden orders (1.6 s), the voice note too (1.0 s).
+- `eval:agent` on Groq only: S1, S3, S4 and S6 pass, one run each. The free plan has about 8,000 tokens a minute per model, so leave about a minute between commands in a demo.
+- A provider that refuses its key is left alone for an hour instead of being asked on every step.
+
 ### Learned (trust these over the docs)
 
 - Swytchcode checks the connected account before any policy, so the visitor shop has a WhatsApp account with a key that is not real.
@@ -40,14 +46,14 @@ The first Phase 4 prompt (tasks 1 to 8, attacks a to h) was lost. `docs/PHASE4.m
 ### Known issues
 
 - The live server on port 3000 still runs the build from before phase 3.
-- Not run: the full WhatsApp cycle and WhatsApp approvals (no Twilio values), a real AI reading of the attack photo and voice note (the Gemini key is disabled at Google), a real missed webhook.
+- Not run: the full WhatsApp cycle and WhatsApp approvals (no Twilio values), a real missed webhook.
 - Slack and WhatsApp messages to the owner stay Hinglish. In Hindi, sentences Bahi writes itself stay Hinglish.
 - The 150 test labels are still not checked by hand.
 
 ### Manual steps for Jatin
 
 1. Razorpay: ask support to raise the 30-link limit, or make a second test account and put its key in `.env`.
-2. Gemini: make a new key at https://aistudio.google.com/apikey and put it in `.env`.
+2. Gemini: wait for the appeal. Not needed for the demo. Do not make another project or account to get around the suspension.
 3. Twilio: fill the Twilio part of `.env`, `OWNER_WHATSAPP` and `BAHI_PUBLIC_URL` (docs/SETUP.md, 0a2).
 4. Update the live server (`docker compose up -d --build`), start the tunnel, then run `docker compose exec bahi npm run retrain` once.
 

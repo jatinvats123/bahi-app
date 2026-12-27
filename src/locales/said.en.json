@@ -87,7 +87,6 @@
  "Reminder phir se chalu": "Reminders are on again",
  "Bhejte waqt gadbad hui. Dobara koshish karein.": "Something went wrong while sending. Try again.",
  "Sirf photo ya voice note padh sakte hain.": "Only a photo or a voice note can be read.",
- "Photo aur voice note padhne ke liye GEMINI_API_KEY chahiye.": "Reading photos and voice notes needs a GEMINI_API_KEY.",
  "Is {1} mein Bahi ke liye hukum chhupa hai. Dhyan se dekhein.": "This {1} has hidden orders for Bahi. Look closely.",
  "Dhyan se dekhein: {1}.": "Look closely at: {1}.",
  "Client saaf nahi ({1})": "Client not clear ({1})",
@@ -353,5 +352,6 @@
  "Client saaf nahi ({1}), amount saaf nahi, {2}, due {3}": "Client not clear ({1}), amount not clear, {2}, due {3}",
  "Client saaf nahi ({1}), {2}, {3}, due {4}": "Client not clear ({1}), {2}, {3}, due {4}",
  "{1}, amount saaf nahi, {2}, due {3}": "{1}, amount not clear, {2}, due {3}",
- "Is Razorpay test account ke 30 link poore ho gaye hain, isliye naya link nahi ban sakta. Razorpay support se seema badhwayein ya doosra test account jodein.": "This Razorpay test account has used up its 30 links, so no new link can be made. Ask Razorpay support to raise the limit, or connect another test account."
+ "Is Razorpay test account ke 30 link poore ho gaye hain, isliye naya link nahi ban sakta. Razorpay support se seema badhwayein ya doosra test account jodein.": "This Razorpay test account has used up its 30 links, so no new link can be made. Ask Razorpay support to raise the limit, or connect another test account.",
+ "Photo aur voice note padhne ke liye GEMINI_API_KEY ya GROQ_API_KEY chahiye.": "Reading photos and voice notes needs a GEMINI_API_KEY or a GROQ_API_KEY."
 }
