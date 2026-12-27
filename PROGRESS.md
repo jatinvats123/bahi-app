@@ -31,6 +31,11 @@ The first Phase 4 prompt (tasks 1 to 8, attacks a to h) was lost. `docs/PHASE4.m
 - Mock: the same, browser tests at desktop and 360 px.
 - Built-in reply model: 78.7% right, 88% of disputes (rules: 48.7%, 44%), so it is the backup. The language model has 93.3% and 100% and stays first.
 
+### Live (27 Dec 2026, 10:25 PM)
+
+- The live server runs this build at a fixed public address, with a second Razorpay test account (the first has no links left). From a browser on the public address: 15 of 15 attacks stopped, 4 of 4 actions worked, 23 seconds, first step after 0.86 s. Photo and voice note were really read, by Groq.
+- The webhook of the new Razorpay account is not set up yet, so a payment shows up with the hourly check at the latest.
+
 ### Groq alone (27 Dec 2026, evening)
 
 - Google suspended the Gemini project, an appeal is filed. Bahi now runs on the Groq key alone, photos and voice notes included. The real attack photo was read with its hidden orders (1.6 s), the voice note too (1.0 s).
@@ -45,17 +50,16 @@ The first Phase 4 prompt (tasks 1 to 8, attacks a to h) was lost. `docs/PHASE4.m
 
 ### Known issues
 
-- The live server on port 3000 still runs the build from before phase 3.
 - Not run: the full WhatsApp cycle and WhatsApp approvals (no Twilio values), a real missed webhook.
 - Slack and WhatsApp messages to the owner stay Hinglish. In Hindi, sentences Bahi writes itself stay Hinglish.
 - The 150 test labels are still not checked by hand.
 
 ### Manual steps for Jatin
 
-1. Razorpay: ask support to raise the 30-link limit, or make a second test account and put its key in `.env`.
+1. Razorpay: add the webhook in the new account (docs/SETUP.md, 0a).
 2. Gemini: wait for the appeal. Not needed for the demo. Do not make another project or account to get around the suspension.
 3. Twilio: fill the Twilio part of `.env`, `OWNER_WHATSAPP` and `BAHI_PUBLIC_URL` (docs/SETUP.md, 0a2).
-4. Update the live server (`docker compose up -d --build`), start the tunnel, then run `docker compose exec bahi npm run retrain` once.
+4. Sign up on the live server, then `docker compose exec bahi npm run shop -- claim <your email>` to own the first shop.
 
 ## Upgrade phase 3: product and custom model (27 Dec 2026)
 

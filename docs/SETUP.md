@@ -26,10 +26,13 @@ Control policy has blocked this file"). Run Bahi in Docker instead (section 0b);
    Razorpay blocks many tunnel services, and with a `trycloudflare.com` address no webhook arrived. With `ZROK_TOKEN` set:
 
    ```powershell
-   docker run -d --name bahi-tunnel --network bahi_default -e ZROK_TOKEN --entrypoint sh openziti/zrok2:2.0.12 -c 'zrok2 enable --headless $ZROK_TOKEN && exec zrok2 share public --headless http://bahi:3000'
-   docker logs bahi-tunnel      # prints the address, and every request that arrives
-   docker rm -f bahi-tunnel     # closes it; the next start gets a new address
+   docker run -d --name bahi-public --restart unless-stopped --user root -e HOME=/zrok -v bahi-zrok:/zrok --network bahi_default -e ZROK_TOKEN --entrypoint sh openziti/zrok2:2.0.12 -c '[ -d /zrok/.zrok2 ] || zrok2 enable --headless $ZROK_TOKEN; exec zrok2 share public --headless -n public:YOURNAME http://bahi:3000'
+   docker exec bahi-public zrok2 create name YOURNAME   # once: keeps https://YOURNAME.shares.zrok.io after a restart
+   docker logs bahi-public                              # prints the address
    ```
+
+   Set `BAHI_PUBLIC_URL` to that address. On the free plan zrok first shows visitors its own page with a "Visit Share" button.
+   A test account makes 30 links in all and every `/live` run uses one, so keep `GUEST_RUNS_PER_DAY` low.
 
 The four calls (create, find, fetch, cancel a link, and refund) are a hand-written Swytchcode provider in
 `.swytchcode/integrations/Razorpay/payment_links`. Razorpay has one address for test and live; the key decides.
