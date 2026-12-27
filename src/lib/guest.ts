@@ -69,13 +69,15 @@ export async function takeGuestRun(db: Db, ip: string, action: string, type: "gu
   const env = getEnv();
   const [perIp, perDay] = type === "guest.run" ? [env.GUEST_RUNS_PER_IP, env.GUEST_RUNS_PER_DAY] : [env.ATTACK_RUNS_PER_IP, env.ATTACK_RUNS_PER_DAY];
   const who = keyedHash(ip).slice(0, 24);
+  // A Razorpay test account has 30 links in all, so runs are counted per account: a new key starts at zero.
+  const account = keyedHash(`razorpay:${env.RAZORPAY_KEY_ID ?? ""}`).slice(0, 16);
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(7242002)`);
-    const today = and(eq(events.type, type), gt(events.createdAt, sql`now() - interval '24 hours'`));
+    const today = and(eq(events.type, type), gt(events.createdAt, sql`now() - interval '24 hours'`), type === "guest.run" ? sql`${events.payload}->>'account' = ${account}` : undefined);
     const [n] = await tx.select({ all: sql<string>`count(*)`, mine: sql<string>`count(*) filter (where ${events.payload}->>'who' = ${who})` }).from(events).where(today);
     if (Number(n?.mine ?? 0) >= perIp) return { ok: false, reason: "ip" };
     if (Number(n?.all ?? 0) >= perDay) return { ok: false, reason: "day" };
-    await tx.insert(events).values({ id: `guest_${randomBytes(9).toString("hex")}`, source: "bahi", type, payload: { who, action } });
+    await tx.insert(events).values({ id: `guest_${randomBytes(9).toString("hex")}`, source: "bahi", type, payload: { who, action, account } });
     return { ok: true };
   });
 }
