@@ -34,6 +34,6 @@ export async function seedFixtures(db: Db, now: Date = new Date()): Promise<void
 
 /** Mock mode only: back to the fixtures. */
 export async function reseedFixtures(db: Db, now?: Date): Promise<void> {
-  await db.execute(sql`truncate table payments, invoices, customers, events, approvals, jobs restart identity cascade`);
+  await db.execute(sql`truncate table payments, invoices, customers, events, approvals, jobs, settings, messages, replies, decisions, actions restart identity cascade`);
   await seedFixtures(db, now);
 }

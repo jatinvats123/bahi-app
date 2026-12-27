@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Fraunces, IBM_Plex_Mono, Manrope, Tiro_Devanagari_Hindi } from "next/font/google";
 import { headers } from "next/headers";
 import { connection } from "next/server";
+import { StoppedBanner } from "@/components/home/StoppedBanner";
 import { BottomBar, MobileTopBar } from "@/components/shell/BottomBar";
 import { DemoControls } from "@/components/shell/DemoControls";
 import { OfflineBanner } from "@/components/shell/OfflineBanner";
@@ -75,6 +76,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             {guest ? null : <MobileTopBar businessName={config.businessName} mode={config.mode} agentMode={config.agentMode} />}
             {config.publicDemo ? <PublicDemoBanner /> : null}
             <OfflineBanner />
+            {guest ? null : <StoppedBanner />}
             <main id="main" className="ledger-paper min-h-[100dvh] pb-[calc(64px+env(safe-area-inset-bottom))] md:pb-0">
               {children}
             </main>

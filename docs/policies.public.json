@@ -475,6 +475,7 @@
         "razorpay.payment_link.create",
         "razorpay.payment.refund",
         "slack.chat.postmessage.create",
+        "twilio.message.create",
         "notion.page.create",
         "notion.page.update"
       ],
@@ -572,6 +573,37 @@
         "type": "POLICY_BLOCKED",
         "message": "Recipient is not a known client. Bahi only emails clients in its client list."
       }
+    },
+    {
+      "id": "whatsapp-known-numbers-only",
+      "description": "WhatsApp only known numbers",
+      "target": [
+        "twilio.message.create"
+      ],
+      "when": {
+        "field": "To",
+        "operator": "exists"
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "This WhatsApp number is not a known client. Bahi only messages numbers in its client list."
+      },
+      "tests": [
+        {
+          "name": "a stranger's number",
+          "args": {
+            "params": {
+              "AccountSid": "ACtest"
+            },
+            "body": {
+              "To": "whatsapp:+15005550006",
+              "From": "whatsapp:+14155238886",
+              "Body": "Namaste"
+            }
+          },
+          "expect": "block"
+        }
+      ]
     }
   ]
 }

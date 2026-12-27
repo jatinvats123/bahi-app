@@ -2,12 +2,18 @@ import { BrainIcon } from "@phosphor-icons/react/ssr";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
+import { CollectionsSettings } from "@/components/settings/CollectionsSettings";
 import { GuardrailsPanel } from "@/components/settings/GuardrailsPanel";
 import { IntegrationHealthCard } from "@/components/settings/IntegrationHealth";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { ThemeSegment } from "@/components/shell/ThemeSegment";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { Chip } from "@/components/ui/Chip";
+import { BANK_RATES, bankRateVersion } from "@/lib/collect/bank-rate";
+import { parseStageDays } from "@/lib/collect/schedule";
+import { getDb } from "@/lib/db/client";
+import { getEnv } from "@/lib/env";
+import { getSettings } from "@/lib/store/settings";
 import { getPublicConfig } from "@/lib/config";
 import { guardrailStatus } from "@/lib/guardrails/status";
 
@@ -32,6 +38,10 @@ export default async function SettingsPage() {
   await connection();
   const c = getPublicConfig();
   const guard = await guardrailStatus();
+  const db = await getDb().catch(() => null);
+  const collect = db ? await getSettings(db) : null;
+  const guest = db && getEnv().LIVE_GUEST ? await getSettings(db, "guest") : null;
+  const rate = BANK_RATES.at(-1)!;
 
   return (
     <div className="pb-16">
@@ -72,6 +82,16 @@ export default async function SettingsPage() {
               <ThemeSegment />
             </div>
           </Card>
+
+          {collect ? (
+            <CollectionsSettings
+              stopped={collect.stopped}
+              guestStopped={guest?.stopped ?? null}
+              days={parseStageDays(collect.stageDays)}
+              msmeOn={collect.msmeConfirmedAt !== null && collect.bankRateConfirmed === bankRateVersion()}
+              rate={{ ...rate, version: bankRateVersion() }}
+            />
+          ) : null}
 
           <GuardrailsPanel status={guard} />
 

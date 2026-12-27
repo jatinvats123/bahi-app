@@ -2,7 +2,14 @@ import "server-only";
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { ensureLink } from "./billing/links";
 import { getDb, type Db } from "./db/client";
-import { approvals, invoices, jobs } from "./db/schema";
+import { pollEmailReplies } from "./collect/inbox";
+import { closeDecisions, askOwner, recordAction } from "./collect/books";
+import { sendReminder, type ReminderJob } from "./collect/remind";
+import { planWork } from "./collect/plan";
+import { deliver, StoppedError } from "./collect/send";
+import { runWhatsappIn } from "./collect/whatsapp";
+import { sendSummary } from "./collect/summary";
+import { approvals, invoices, jobs, messages, settings } from "./db/schema";
 import { getEnv } from "./env";
 import { formatINR } from "./format";
 import { swytchcodeHitlStatus } from "./guardrails/live";
@@ -10,14 +17,16 @@ import { getApprovalStore } from "./guardrails/approvals";
 import { getIntegrations } from "./integrations";
 import type { CreateLinkInput, Integrations } from "./integrations/types";
 import { copyToNotion } from "./notion-copy";
-import { getInvoice, getInvoiceRow, updateInvoice } from "./store/invoices";
+import { asTenant } from "./tenant";
+import { getInvoice, getInvoiceRow, updateInvoice, type Workspace } from "./store/invoices";
 
 /**
  * Work that must happen even if a run or the browser is gone. Rows in `jobs`, picked up one at a
- * time (SKIP LOCKED, so several servers can share the table), retried with backoff.
+ * time (SKIP LOCKED, so several servers can share the table). A failure is retried 3 times with
+ * backoff, then shown to the owner. A tenant whose emergency stop is on keeps its jobs queued.
  */
 
-const MAX_ATTEMPTS = 8;
+const RETRIES = 3;
 /** Longer than the 10-minute repeat policy, so a retry after a lost reply is not blocked by it. */
 const LINK_RETRY_MS = 11 * 60_000;
 const NATIVE_CHECK_MS = 2 * 60_000;
@@ -29,8 +38,32 @@ type NativeJob = { invoiceId: string; approvalId: string; requestId: string | nu
 type Next = { done: true } | { done: false; at: Date };
 const DONE: Next = { done: true };
 
-async function runJob(db: Db, io: Integrations, kind: string, payload: unknown): Promise<Next> {
+const POLL_MS = 5 * 60_000;
+
+async function runJob(db: Db, io: Integrations, kind: string, key: string, payload: unknown, now: Date): Promise<Next> {
   switch (kind) {
+    case "reminder.send": {
+      const wait = await sendReminder(db, io, key, payload as ReminderJob, now);
+      return wait ? { done: false, at: wait.again } : DONE;
+    }
+    case "inbox.poll":
+      await pollEmailReplies(db, io);
+      return { done: false, at: new Date(Date.now() + POLL_MS) };
+    case "whatsapp.in":
+      await runWhatsappIn(db, io, (payload as { messageId: string }).messageId, now);
+      return DONE;
+    case "whatsapp.fallback": {
+      // WhatsApp took the message and later said it was not delivered: send the same text by email.
+      const [m] = await db.select().from(messages).where(eq(messages.id, (payload as { messageId: string }).messageId));
+      const inv = m?.invoiceId ? await getInvoice(db, m.invoiceId, now) : null;
+      if (!m || !inv || inv.status === "paid" || inv.status === "disputed" || inv.status === "cancelled") return DONE;
+      await deliver(db, io, { key, workspace: m.workspace as Workspace, customerId: inv.clientId, invoiceId: inv.id, kind: m.kind ?? "manual", phone: null, email: inv.clientEmail, subject: `${inv.description} (${inv.id})`, text: m.body, template: null }, now);
+      await recordAction(db, { workspace: m.workspace as Workspace, customerId: inv.clientId, invoiceId: inv.id }, { what: `Reminder email se bheja: ${inv.clientName}`, trigger: "WhatsApp par message nahi pahuncha", rule: "WhatsApp na chale to email", result: "Email bheja" });
+      return DONE;
+    }
+    case "summary.send":
+      await sendSummary(db, io, key, now);
+      return DONE;
     case "payment.confirm": {
       // Fetching the link through Swytchcode teaches the refund policy (returned_by) this payment id.
       const p = payload as { invoiceId: string; linkId: string; paymentId: string; amountPaise: number };
@@ -38,6 +71,10 @@ async function runJob(db: Db, io: Integrations, kind: string, payload: unknown):
       if (!link.ok) throw new Error(link.error.message);
       const row = await getInvoiceRow(db, p.invoiceId);
       const inv = await getInvoice(db, p.invoiceId);
+      if (row && inv?.status === "paid" && row.status === "paid") {
+        await updateInvoice(db, p.invoiceId, { pauseReason: null, promisedOn: null, plan: null });
+        await closeDecisions(db, { invoiceId: p.invoiceId }, "paid");
+      }
       if (!row || !inv || row.workspace === "guest") return DONE;
       const copy = await copyToNotion(io, inv);
       const slack = await io.slack.postOps(`Payment aaya: ${inv.clientName} ${formatINR(p.amountPaise / 100)} (${inv.id}). ${inv.status === "paid" ? "Poora paid." : `Baaki ${formatINR(inv.amountInr - inv.paidInr)}.`}`);
@@ -108,30 +145,45 @@ async function sweepExpired(db: Db): Promise<void> {
   if (ids.length) await db.update(invoices).set({ status: "cancelled" }).where(and(inArray(invoices.id, ids), eq(invoices.status, "awaiting_approval")));
 }
 
-/** Run every due job. Returns how many ran. */
-export async function runDueJobs(db: Db, io: Integrations): Promise<number> {
+/** Run every due job. Returns how many ran. `now` is only for tests. */
+export async function runDueJobs(db: Db, io: Integrations, now?: Date): Promise<number> {
+  const clock = () => now ?? new Date();
   await sweepExpired(db);
+  await asTenant({ workspace: "owner", db }, () => planWork(db, "owner", clock()));
   let ran = 0;
   for (; ran < 50; ran++) {
     // Taking a job pushes run_at forward, so a crash mid-job means a retry, not a lost job.
     const [job] = await db
       .update(jobs)
       .set({ attempts: sql`${jobs.attempts} + 1`, runAt: sql`now() + interval '5 minutes'` })
-      .where(eq(jobs.id, sql`(select id from jobs where status = 'queued' and run_at <= now() order by run_at limit 1 for update skip locked)`))
+      .where(eq(jobs.id, sql`(select id from jobs where status = 'queued' and run_at <= ${clock().toISOString()}::timestamptz
+          and workspace not in (select ${settings.workspace} from ${settings} where ${settings.stopped}) order by run_at limit 1 for update skip locked)`))
       .returning();
     if (!job) break;
     try {
-      const next = await runJob(db, io, job.kind, job.payload);
+      const next = await asTenant({ workspace: job.workspace as Workspace, db }, () => runJob(db, io, job.kind, job.key, job.payload, clock()));
       await db.update(jobs).set(next.done ? { status: "done", lastError: null } : { runAt: next.at, attempts: 0 }).where(eq(jobs.id, job.id));
     } catch (e) {
+      if (e instanceof StoppedError) {
+        // The owner pressed stop while this job was running: not a failure, it waits.
+        await db.update(jobs).set({ attempts: job.attempts - 1, runAt: clock(), lastError: null }).where(eq(jobs.id, job.id));
+        continue;
+      }
       const message = e instanceof Error ? e.message : String(e);
       console.error(`[jobs] ${job.kind} ${job.key} failed (try ${job.attempts})`, message);
-      const failed = job.attempts >= MAX_ATTEMPTS;
+      const failed = job.attempts > RETRIES;
       await db.update(jobs).set({ status: failed ? "failed" : "queued", lastError: message.slice(0, 500), runAt: new Date(Date.now() + 15_000 * 2 ** job.attempts) }).where(eq(jobs.id, job.id));
+      if (failed) {
+        const p = job.payload as { invoiceId?: string };
+        const bill = p.invoiceId ? await getInvoice(db, p.invoiceId, clock()) : null;
+        await askOwner(db, { workspace: job.workspace, kind: "failed_job", key: `job:${job.id}`, customerId: bill?.clientId, invoiceId: bill?.id, title: `${JOB_NAME[job.kind] ?? "Kaam"} nahi hua${bill ? `: ${bill.clientName}, ${bill.id}` : ""}`, detail: `${RETRIES} baar dobara koshish ki. ${message.slice(0, 200)}`, payload: { jobId: job.id } });
+      }
     }
   }
   return ran;
 }
+
+const JOB_NAME: Record<string, string> = { "reminder.send": "Reminder", "inbox.poll": "Email ke jawab padhna", "whatsapp.in": "WhatsApp message samajhna", "whatsapp.fallback": "Reminder email", "summary.send": "Subah ka hisaab", "payment.confirm": "Payment ki khabar", "link.ensure": "Payment link", "native.check": "Approval ka pata karna" };
 
 let running: Promise<unknown> | null = null;
 
@@ -149,7 +201,7 @@ const TIMER = Symbol.for("bahi.jobs.timer");
 /** Called once from src/instrumentation.ts. */
 export function startJobWorker(everyMs = 15_000): void {
   const g = globalThis as typeof globalThis & { [TIMER]?: NodeJS.Timeout };
-  if (g[TIMER] || getEnv().DEMO_PUBLIC || getEnv().SWYTCH_MODE === "mock") return;
+  if (g[TIMER] || getEnv().DEMO_PUBLIC) return;
   g[TIMER] = setInterval(runJobsSoon, everyMs);
   g[TIMER].unref();
 }

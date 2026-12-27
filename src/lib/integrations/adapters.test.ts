@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getDb } from "../db/client";
 import type { RunEventDraft } from "../events";
 import type { ExecInput, ExecOptions, ExecResult } from "../swytch/runtime";
 import { createGmailLive } from "./gmail/live";
@@ -57,11 +58,13 @@ describe("mock world", () => {
   let events: RunEventDraft[];
   const ctx = () => ({ onEvent: (e: RunEventDraft) => events.push(e) });
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    // Every mock call reads the emergency stop; open the embedded database before the clock starts.
+    await getDb();
     resetMockWorld(new Date("2026-09-25T06:00:00Z"));
     m = createIntegrations("mock");
     events = [];
-  });
+  }, 30_000);
 
   it("invoice lifecycle: create, send, record payment, paid", async () => {
     const created = await m.paypal.createInvoice({ clientName: "Sharma Traders", recipientEmail: "s@x.in", description: "Website redesign", amountInr: 15000, intentKey: "k1" }, ctx());

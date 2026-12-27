@@ -34,6 +34,14 @@ Control policy has blocked this file"). Run Bahi in Docker instead (section 0b);
 The four calls (create, find, fetch, cancel a link, and refund) are a hand-written Swytchcode provider in
 `.swytchcode/integrations/Razorpay/payment_links`. Razorpay has one address for test and live; the key decides.
 
+## 0a2. WhatsApp (Twilio, optional)
+
+1. Twilio console: copy the Account SID and Auth Token. For testing, open Messaging > Try it out > WhatsApp sandbox and join it from each phone.
+2. Fill `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM` and `OWNER_WHATSAPP`. Docker connects Swytchcode for you; otherwise run `swy auth connect twilio --library whatsapp` (user name = SID, password = token).
+3. "When a message comes in": POST to `<BAHI_PUBLIC_URL>/api/webhooks/twilio`. The address must match `BAHI_PUBLIC_URL` exactly.
+4. Add `"phone": "+91..."` to clients in `data/clients.local.json`, then `npm run policies:sync`.
+5. Outside WhatsApp's 24-hour window an approved template is needed (`TWILIO_REMINDER_TEMPLATE_SID`). Without one, those reminders go by email.
+
 ## 0b. Docker (always-on server, or Windows with Smart App Control)
 
 ```powershell

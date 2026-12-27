@@ -16,6 +16,8 @@ export const ClientSchema = z.object({
   contact: z.string(),
   /** Contact email: where Gmail reminders go (demo: Gmail plus-aliases). */
   email: z.email(),
+  /** WhatsApp number with country code, "+919812345678". Without it reminders go by email. */
+  phone: z.string().regex(/^\+[1-9]\d{7,14}$/).optional(),
   city: z.string(),
   /** How the owner says the name, e.g. "Sharma ji". Used to resolve spoken commands. */
   aliases: z.array(z.string()).default([]),

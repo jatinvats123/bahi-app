@@ -21,6 +21,7 @@ const cfg: GuardrailConfig = {
   refundBlockThresholdInr: 10_000,
   inrPerUsd: 83,
   allowedRecipients: ["accounts@sharmatraders.example", "orders@vermasweets.example", "Billing@GuptaElectronics.example"],
+  allowedNumbers: ["+919812345678"],
   approvalMode: "desk",
 };
 const policies = buildPolicies(cfg);

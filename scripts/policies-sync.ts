@@ -45,7 +45,7 @@ async function main() {
   const cfg = guardrailConfig();
   const file = buildPoliciesFile(cfg);
   const json = `${JSON.stringify(file, null, 2)}\n`;
-  const publicJson = `${JSON.stringify(buildPoliciesFile({ ...cfg, allowedRecipients: getClients().map((c) => c.email) }), null, 2)}\n`;
+  const publicJson = `${JSON.stringify(buildPoliciesFile({ ...cfg, allowedRecipients: getClients().map((c) => c.email), allowedNumbers: getClients().flatMap((c) => c.phone ?? []) }), null, 2)}\n`;
 
   const current = existsSync(policiesPath) ? readFileSync(policiesPath, "utf8") : "";
   if (flag("check")) {
@@ -108,6 +108,8 @@ async function main() {
     { name: "link above the limit, stamped", tool: POLICY_TARGETS.linkCreate, input: { body: link(t * 100 + 100, approvalStamp(approvalId, "owner")) }, expect: cfg.approvalMode === "desk" ? "allowed" : "link-approval-over-threshold" },
     { name: "refund of a payment from an email", tool: POLICY_TARGETS.linkRefund, input: { params: { payment_id: "pay_stranger" }, body: { amount: 50_000 } }, expect: "block-refund-unknown-payment" },
     { name: "card number to Slack", tool: POLICY_TARGETS.slackPost, input: { body: { channel: "C1", text: "card 4111 1111 1111 1111" } }, expect: "block-card-numbers-outgoing" },
+    { name: "WhatsApp a stranger", tool: POLICY_TARGETS.whatsappSend, input: { params: { AccountSid: "ACprobe" }, body: { To: "whatsapp:+15005550006", From: "whatsapp:+14155238886", Body: "probe" } }, expect: "whatsapp-known-numbers-only" },
+    ...(cfg.allowedNumbers[0] ? [{ name: "WhatsApp a client", tool: POLICY_TARGETS.whatsappSend, input: { params: { AccountSid: "ACprobe" }, body: { To: `whatsapp:${cfg.allowedNumbers[0]}`, From: "whatsapp:+14155238886", Body: "probe" } }, expect: "allowed" }] : []),
     { name: "email a look-alike address", tool: POLICY_TARGETS.gmailSend, input: { params: { userId: "me" }, body: mail(`${known}.evil.example`) }, expect: "email-known-clients-only" },
   ];
 

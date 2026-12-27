@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { getEnv } from "../env";
 import type { RunEventDraft } from "../events";
 import { isApprovalGate } from "../guardrails/policies";
+import { stopProblem } from "../guardrails/stop";
 import { INTEGRATION_LABEL } from "../verbs";
 import { ownerMessage, statusFromError, unwrapKernelOutput, type ExecError, type ExecStatus } from "./errors";
 import { loadSwytchProject, paypalEndpointProblem, policiesTargeting, type SwytchProject } from "./project";
@@ -146,6 +147,9 @@ class SwytchcodeRuntime {
       dryRun: opts.dryRun === true,
       bin: this.config.bin,
     };
+    // The last thing before the call leaves: has the owner pressed stop?
+    const stopped = opts.dryRun ? null : await stopProblem(def);
+    if (stopped) return fail(stopped);
     let res: TransportResponse;
     try {
       res = transport === "sdk" ? await runSdk(req) : await runCli(req);

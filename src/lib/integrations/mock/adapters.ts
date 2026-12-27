@@ -3,10 +3,11 @@ import { istDateKey } from "../../format";
 import { preview } from "../slack/parse";
 import { LEDGER_TITLE } from "../notion/parse";
 import { failure, success } from "../result";
-import type { GmailAdapter, LedgerRow, NotionAdapter, PaypalAdapter, RazorpayAdapter, SlackAdapter } from "../types";
+import type { GmailAdapter, LedgerRow, NotionAdapter, PaypalAdapter, RazorpayAdapter, SlackAdapter, WhatsappAdapter } from "../types";
 import { gmailSendBody } from "../gmail/parse";
 import { invoiceCreateBody, refundBody } from "../paypal/body";
 import { linkCreateBody, linkRefundBody } from "../razorpay/parse";
+import { messageBody } from "../twilio/parse";
 import { mockCall, mockWorld, nextId } from "./world";
 
 function currency() {
@@ -191,6 +192,17 @@ export function createSlackMock(): SlackAdapter {
       return post(env.SLACK_ALERTS_CHANNEL ?? env.SLACK_OPS_CHANNEL, text, ctx, "alert");
     },
     postApproval: (text, ctx) => post(getEnv().SLACK_APPROVALS_CHANNEL, text, ctx, "approval"),
+  };
+}
+
+export function createWhatsappMock(): WhatsappAdapter {
+  return {
+    send: (input, ctx) =>
+      mockCall("whatsappSend", ctx, input.to, () => {
+        const id = nextId("SMmock");
+        mockWorld().whatsapp.push({ id, to: input.to, text: input.text ?? `[template] ${Object.values(input.template?.variables ?? {}).join(", ")}` });
+        return success({ id });
+      }, { body: messageBody(input, "+14155238886") }),
   };
 }
 

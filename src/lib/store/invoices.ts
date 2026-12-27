@@ -122,7 +122,7 @@ export async function reserveInvoice(db: Db, input: NewInvoice): Promise<{ state
 }
 
 /** Everything except money: link, status before payment, reminder date. */
-export async function updateInvoice(db: Db, id: string, patch: Partial<Pick<InvoiceRow, "providerId" | "payUrl" | "lastReminderOn" | "acceptedOn">> & { status?: Exclude<StoredInvoiceStatus, "paid" | "part_paid"> }): Promise<void> {
+export async function updateInvoice(db: Db, id: string, patch: Partial<Pick<InvoiceRow, "providerId" | "payUrl" | "lastReminderOn" | "acceptedOn" | "dueOn" | "stage" | "pauseReason" | "promisedOn" | "plan" | "termsAgreed">> & { status?: Exclude<StoredInvoiceStatus, "paid" | "part_paid"> }): Promise<void> {
   const { status, ...rest } = patch;
   await db.update(invoices).set({ ...rest, updatedAt: new Date() }).where(eq(invoices.id, id));
   // A payment can land while the run is still working: never move a paid invoice back.
@@ -169,7 +169,7 @@ export async function applyPayment(db: Db, e: PaymentEvent): Promise<{ result: A
     const [total] = await tx.select({ paid: sql<string>`coalesce(sum(${payments.amountPaise}), 0)` }).from(payments).where(eq(payments.invoiceId, inv.id));
     // Webhooks can arrive late or out of order, so trust the larger of our sum and the link's own total.
     await settle(tx as unknown as Db, inv, Math.max(Number(total?.paid ?? 0), e.linkPaidPaise), e.payment.paidAt);
-    await tx.insert(jobs).values({ kind: "payment.confirm", key: `confirm:${e.payment.id}`, payload: { invoiceId: inv.id, linkId: e.linkId, paymentId: e.payment.id, amountPaise: e.payment.amountPaise } }).onConflictDoNothing();
+    await tx.insert(jobs).values({ workspace: inv.workspace, kind: "payment.confirm", key: `confirm:${e.payment.id}`, payload: { invoiceId: inv.id, linkId: e.linkId, paymentId: e.payment.id, amountPaise: e.payment.amountPaise } }).onConflictDoNothing();
     return { result: "applied", invoiceId: inv.id };
   });
 }
@@ -183,15 +183,24 @@ async function settle(tx: Db, inv: InvoiceRow, paidPaise: number, at: Date): Pro
     .where(eq(invoices.id, inv.id));
 }
 
-/** The owner says the money came (cash, bank transfer). Records the rest of the amount as paid. */
-export async function markPaidByOwner(db: Db, id: string, at: Date = new Date()): Promise<{ changed: boolean } | null> {
+/** The customer says the bill is wrong. Works on a part-paid bill too, which updateInvoice would leave alone. */
+export async function setDisputed(db: Db, id: string, disputed: boolean): Promise<void> {
+  const [inv] = await db.select().from(invoices).where(eq(invoices.id, id));
+  if (!inv || (disputed ? inv.status !== "sent" && inv.status !== "part_paid" : inv.status !== "disputed")) return;
+  const status = disputed ? "disputed" : inv.paidPaise >= inv.amountPaise ? "paid" : inv.paidPaise > 0 ? "part_paid" : "sent";
+  await db.update(invoices).set({ status, updatedAt: new Date() }).where(and(eq(invoices.id, id), eq(invoices.status, inv.status)));
+}
+
+/** The owner says the money came (cash, bank transfer). Records `amountPaise`, or the rest of the bill, as paid. */
+export async function markPaidByOwner(db: Db, id: string, at: Date = new Date(), amountPaise?: number): Promise<{ changed: boolean } | null> {
   return db.transaction(async (tx) => {
     const [inv] = await tx.select().from(invoices).where(eq(invoices.id, id)).for("update");
     if (!inv) return null;
-    const rest = inv.amountPaise - inv.paidPaise;
+    const open = inv.amountPaise - inv.paidPaise;
+    const rest = Math.min(open, amountPaise ?? open);
     if (rest <= 0) return { changed: false };
     await tx.insert(payments).values({ id: `owner_${randomBytes(6).toString("hex")}`, invoiceId: id, provider: inv.provider, amountPaise: rest, method: "owner", source: "owner", paidAt: at });
-    await settle(tx as unknown as Db, inv, inv.amountPaise, at);
+    await settle(tx as unknown as Db, inv, inv.paidPaise + rest, at);
     return { changed: true };
   });
 }
@@ -206,6 +215,19 @@ export async function recordRefund(db: Db, paymentId: string, amountPaise: numbe
   await db.update(payments).set({ refundedPaise: sql`${payments.refundedPaise} + ${amountPaise}` }).where(eq(payments.id, paymentId));
 }
 
-export async function addJob(db: Db, job: { kind: string; key: string; payload: unknown; runAt?: Date }): Promise<void> {
+interface NewJob {
+  kind: string;
+  key: string;
+  payload: unknown;
+  runAt?: Date;
+  workspace?: Workspace;
+}
+
+/** Queue a job whose key may be used only once, ever (reminders, the daily summary). False = already there. */
+export async function addJobOnce(db: Db, job: NewJob): Promise<boolean> {
+  return (await db.insert(jobs).values(job).onConflictDoNothing().returning({ id: jobs.id })).length > 0;
+}
+
+export async function addJob(db: Db, job: NewJob): Promise<void> {
   await db.insert(jobs).values(job).onConflictDoUpdate({ target: jobs.key, set: { status: "queued", runAt: job.runAt ?? new Date(), payload: job.payload, attempts: 0 } });
 }

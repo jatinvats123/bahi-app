@@ -18,6 +18,9 @@
     },
     "Slack.slack": {
       "version": "1.7.0"
+    },
+    "Twilio.whatsapp": {
+      "version": "1.0.0"
     }
   },
   "mode": "production",
@@ -6038,6 +6041,67 @@
         "status": 200
       },
       "summary": "Lists all channels in a Slack team.",
+      "type": "method"
+    },
+    "twilio.message.create": {
+      "desc": "Sends one WhatsApp message. Body for free text inside the 24-hour window, ContentSid for an approved template outside it.",
+      "inputs": [
+        {
+          "AccountSid": {
+            "LOCATION": "path",
+            "REQUIRED": true,
+            "TYPE": "STRING"
+          }
+        },
+        {
+          "body": {
+            "LOCATION": "body",
+            "REQUIRED": true,
+            "TYPE": "OBJECT",
+            "schema": {
+              "properties": {
+                "Body": {
+                  "required": false,
+                  "type": "string"
+                },
+                "ContentSid": {
+                  "required": false,
+                  "type": "string"
+                },
+                "ContentVariables": {
+                  "required": false,
+                  "type": "string"
+                },
+                "From": {
+                  "required": true,
+                  "type": "string"
+                },
+                "StatusCallback": {
+                  "required": false,
+                  "type": "string"
+                },
+                "To": {
+                  "required": true,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "To",
+                "From"
+              ]
+            }
+          }
+        }
+      ],
+      "integration": "Twilio.whatsapp@1.0.0",
+      "method_hash": "5391c3d93a5b761800a7fad953aa3b47aa62d1dc0c505f49244f3877b2608965",
+      "output": {
+        "schema": {
+          "type": "object"
+        },
+        "status": 201
+      },
+      "summary": "Send a WhatsApp message",
       "type": "method"
     }
   },

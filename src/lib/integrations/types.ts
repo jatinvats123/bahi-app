@@ -171,6 +171,13 @@ export interface GmailAdapter {
   insertMessage(input: InsertEmailInput, ctx?: CallCtx): Promise<Outcome<{ id: string }>>;
 }
 
+// ---------------------------------------------------------------- WhatsApp
+
+export interface WhatsappAdapter {
+  /** `to` is a full number like +919812345678. Free text only inside the 24-hour window, else `template`. */
+  send(input: { to: string; text?: string; template?: { sid: string; variables: Record<string, string> } }, ctx?: CallCtx): Promise<Outcome<{ id: string }>>;
+}
+
 // ---------------------------------------------------------------- Slack
 
 export const SlackPostSchema = z.object({ channelId: z.string(), channelName: z.string(), ts: z.string() });
@@ -258,5 +265,6 @@ export interface Integrations {
   paypal: PaypalAdapter;
   gmail: GmailAdapter;
   slack: SlackAdapter;
+  whatsapp: WhatsappAdapter;
   notion: NotionAdapter;
 }

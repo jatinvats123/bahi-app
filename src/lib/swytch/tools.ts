@@ -56,6 +56,9 @@ export const TOOLS = {
   slackListChannels: t("slack.conversations.list.list", "slack", "Slack channels dekh raha hoon", "Slack channels dekhe"),
   slackJoinChannel: t("slack.conversations.join.create", "slack", "Slack channel join kar raha hoon", "Slack channel join kiya", { mutating: true }),
 
+  // WhatsApp through Twilio (hand-written provider in .swytchcode/integrations/Twilio)
+  whatsappSend: t("twilio.message.create", "twilio", "WhatsApp bhej raha hoon", "WhatsApp bheja", { mutating: true, sendStamp: true }),
+
   // Notion (API 2025-09-03: databases hold data sources; rows are queried per data source)
   notionSearch: t("notion.search.create", "notion", "Notion mein dhoondh raha hoon", "Notion mein dhoondha"),
   notionGetDatabase: t("notion.databas.get", "notion", "Ledger database dekh raha hoon", "Ledger database dekha"),

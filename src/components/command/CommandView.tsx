@@ -4,6 +4,8 @@ import { WarningCircleIcon } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApprovals } from "@/components/approvals/useApprovals";
+import { HomeBoard, useHome } from "@/components/home/HomeBoard";
+import { StopSwitch } from "@/components/home/StopSwitch";
 import { Skeleton, LedgerRowSkeleton, LedgerSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
 import { DEMO_EVENT, isInteractiveTarget, isTextTarget, type DemoRunDetail } from "@/components/ui/keys";
@@ -150,6 +152,7 @@ export function CommandView({
   }, [toast]);
 
   const { view, phase, busy, problem, start, stop } = useRun({ onFinished: () => void loadBrief(true) });
+  const home = useHome();
   const desk = useApprovals();
   const speech = useSpeech();
 
@@ -300,7 +303,11 @@ export function CommandView({
     <div className="grid min-h-[100dvh] grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0 pt-8 pb-16 md:pt-12">
         <div className="after-margin">
-          <Greeting businessName={businessName} brief={brief} />
+          <div className="flex items-start justify-between gap-3">
+            <Greeting businessName={businessName} brief={brief} />
+            {/* While stopped, the banner on top of every page has the start button. */}
+            {home.data?.stopped ? null : <StopSwitch stopped={false} onDone={home.refresh} />}
+          </div>
           <h1 className="mt-2 text-[34px] leading-[1.1] font-medium tracking-tight text-ink md:text-[44px]">
             <label htmlFor="command-input">Kya karna hai?</label>
           </h1>
@@ -379,6 +386,10 @@ export function CommandView({
               Aapne run rok diya. Jo kadam upar dikh rahe hain woh ho chuke hain.
             </p>
           ) : null}
+        </div>
+
+        <div className="after-margin mt-10 max-w-[1000px]">
+          <HomeBoard {...home} clients={clients} />
         </div>
       </div>
 

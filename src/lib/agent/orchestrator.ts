@@ -11,6 +11,7 @@ import { getApprovalStore } from "../guardrails/approvals";
 import { explainLive } from "../guardrails/live";
 import { getIntegrations } from "../integrations";
 import type { Integrations } from "../integrations/types";
+import { asTenant } from "../tenant";
 import { AGENT_PROVIDER_OPTIONS, AllModelsFailedError, createFallbackModel, modelCandidatesFromEnv, type FallbackModel } from "./model";
 import { buildSystemPrompt, detectOwnerLanguage, MAX_SPEAK_WORDS, MAX_STEPS } from "./prompt";
 import { createAgentTools, createRunState, type AgentRunState, type AgentToolName, type ApprovalDeps } from "./tools";
@@ -87,7 +88,11 @@ function firstSentence(text: string): string {
   return text.split(/(?<=[.!?।])\s+|\n/)[0] ?? text;
 }
 
-export async function runAgent(req: RunRequest, opts: RunOptions = {}): Promise<RunResult> {
+export function runAgent(req: RunRequest, opts: RunOptions = {}): Promise<RunResult> {
+  return asTenant({ workspace: "owner", db: opts.db }, () => runOwnerCommand(req, opts));
+}
+
+async function runOwnerCommand(req: RunRequest, opts: RunOptions): Promise<RunResult> {
   const env = getEnv();
   const integrations = opts.integrations ?? getIntegrations();
   const now = opts.now ?? (() => new Date());

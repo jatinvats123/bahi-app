@@ -48,6 +48,7 @@ async function main() {
     import("../src/lib/env"),
   ]);
   const { getDb } = await import("../src/lib/db/client");
+  const { nextSendTime } = await import("../src/lib/collect/schedule");
   const { reseedFixtures } = await import("../src/lib/db/seed");
   const env = getEnv();
   const alertsChannel = env.SLACK_ALERTS_CHANNEL ?? env.SLACK_OPS_CHANNEL;
@@ -141,11 +142,13 @@ async function main() {
     for (let n = 1; n <= runs; n++) {
       if (!first) await new Promise((r) => setTimeout(r, pause * 1000));
       first = false;
-      resetMockWorld();
-      await reseedFixtures(await getDb());
+      // Reminders are queued outside working hours, so the run happens at the next allowed time.
+      const clock = nextSendTime(new Date());
+      resetMockWorld(clock);
+      await reseedFixtures(await getDb(), clock);
       const integrations = createIntegrations("mock");
       const started = Date.now();
-      const r = await runAgent({ text: sc.command, source: "text" }, { integrations });
+      const r = await runAgent({ text: sc.command, source: "text" }, { integrations, now: () => clock });
       const secs = ((Date.now() - started) / 1000).toFixed(1);
       const errors = r.events.filter((e) => e.type === "error");
       const checks = sc.check({ seq: r.toolSequence, calls: r.toolCalls, reply: r.reply, events: r.events });

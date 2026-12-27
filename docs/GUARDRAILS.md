@@ -47,3 +47,7 @@ Needs a Swytchcode Business plan.
 
 If Razorpay does not answer, Bahi looks the link up by `referenceId`. Found: use it. Not found: the invoice stays a draft and
 a job looks again after 11 minutes (just past the repeat rule) before creating anything.
+
+## Emergency stop
+
+One switch per tenant (`settings.stopped`). `stopProblem()` runs immediately before every external call, after all other checks. While it is on, every call that sends, creates, changes or moves money is refused with `bahi-emergency-stop`; reads still work. If the switch cannot be read, the call is refused too. Queued jobs wait and continue after the restart, and every reminder checks its bill again first.

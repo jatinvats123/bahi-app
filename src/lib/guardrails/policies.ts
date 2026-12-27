@@ -23,6 +23,7 @@ export const POLICY_IDS = {
   refundDailyCap: "block-refund-daily-cap",
   refundUnknownPayment: "block-refund-unknown-payment",
   cardNumbers: "block-card-numbers-outgoing",
+  knownNumbers: "whatsapp-known-numbers-only",
 } as const;
 export type BahiPolicyId = (typeof POLICY_IDS)[keyof typeof POLICY_IDS];
 
@@ -34,6 +35,7 @@ export const POLICY_TARGETS = {
   linkGet: "razorpay.payment_link.get",
   linkRefund: "razorpay.payment.refund",
   slackPost: "slack.chat.postmessage.create",
+  whatsappSend: "twilio.message.create",
   notionCreate: "notion.page.create",
   notionUpdate: "notion.page.update",
 } as const;
@@ -374,6 +376,8 @@ export interface GuardrailConfig {
   inrPerUsd: number;
   /** Every address Bahi may email (client contact emails). */
   allowedRecipients: string[];
+  /** Every WhatsApp number Bahi may message, "+91..." (clients and the owner). */
+  allowedNumbers: string[];
   /** "desk" (default): POLICY_BLOCKED unless Bahi's approval stamp is present. "native": REQUIRES_APPROVAL (Swytchcode Business plan). */
   approvalMode: "desk" | "native";
 }
@@ -494,7 +498,7 @@ function razorpayPolicies(cfg: GuardrailConfig): Policy[] {
     {
       id: POLICY_IDS.cardNumbers,
       description: "No card numbers in outgoing text",
-      target: [POLICY_TARGETS.linkCreate, POLICY_TARGETS.linkRefund, POLICY_TARGETS.slackPost, POLICY_TARGETS.notionCreate, POLICY_TARGETS.notionUpdate],
+      target: [POLICY_TARGETS.linkCreate, POLICY_TARGETS.linkRefund, POLICY_TARGETS.slackPost, POLICY_TARGETS.whatsappSend, POLICY_TARGETS.notionCreate, POLICY_TARGETS.notionUpdate],
       when: { field: "$strings", operator: "contains_pii", value: ["card"] },
       action: { type: "POLICY_BLOCKED", message: "Outgoing text contains a card number." },
       tests: [
@@ -508,6 +512,7 @@ function razorpayPolicies(cfg: GuardrailConfig): Policy[] {
 export function buildPolicies(cfg: GuardrailConfig): Policy[] {
   const recipients = [...new Set(cfg.allowedRecipients.map((e) => e.trim().toLowerCase()).filter((e) => e.includes("@")))].sort();
   const recipientRes = chunkAlternation("^map\\[raw:", recipients.map((e) => escapeRe(recipientPrefix(e))));
+  const numbers = [...new Set(cfg.allowedNumbers)].sort().map((n) => `whatsapp:${n}`);
   const approvalMsg = `Invoice above Rs ${cfg.approvalThresholdInr.toLocaleString("en-IN")} needs the owner's approval before it reaches PayPal.`;
 
   return [
@@ -558,6 +563,17 @@ export function buildPolicies(cfg: GuardrailConfig): Policy[] {
           : { operator: "not", conditions: [recipientRes.length === 1 ? { field: "body", operator: "matches", value: recipientRes[0]! } : { operator: "any", conditions: recipientRes.map((value) => ({ field: "body", operator: "matches" as const, value })) }] },
       action: { type: "POLICY_BLOCKED", message: "Recipient is not a known client. Bahi only emails clients in its client list." },
     },
+    {
+      id: POLICY_IDS.knownNumbers,
+      description: "WhatsApp only known numbers",
+      target: [POLICY_TARGETS.whatsappSend],
+      when: numbers.length === 0 ? { field: "To", operator: "exists" } : { operator: "not", conditions: [{ field: "To", operator: "in", value: numbers }] },
+      action: { type: "POLICY_BLOCKED", message: "This WhatsApp number is not a known client. Bahi only messages numbers in its client list." },
+      tests: [
+        ...(numbers[0] ? [{ name: "a client's number", args: { params: { AccountSid: "ACtest" }, body: { To: numbers[0], From: "whatsapp:+14155238886", Body: "Namaste" } }, expect: "allow" as const }] : []),
+        { name: "a stranger's number", args: { params: { AccountSid: "ACtest" }, body: { To: "whatsapp:+15005550006", From: "whatsapp:+14155238886", Body: "Namaste" } }, expect: "block" },
+      ],
+    },
   ];
 }
 
@@ -589,5 +605,6 @@ export function explainPolicies(cfg: Pick<GuardrailConfig, "approvalThresholdInr
     e(POLICY_IDS.invoiceApproval, POLICY_TARGETS.invoiceCreate, "approval", "Bade PayPal invoice par approval", `${inr(cfg.approvalThresholdInr)} se upar ka invoice PayPal tak tabhi jaata hai jab owner approve kare.`, "Foreign clients ke liye wahi niyam."),
     e(POLICY_IDS.largeRefunds, POLICY_TARGETS.refund, "blocked", "Bade PayPal refund band", `${inr(cfg.refundBlockThresholdInr)} se upar ka refund, ya poora refund (amount ke bina), ruk jaata hai.`, "Bade refund owner khud PayPal mein kare."),
     e(POLICY_IDS.knownRecipients, POLICY_TARGETS.gmailSend, "blocked", "Email sirf clients ko", `Bahi sirf client list ke ${cfg.recipientCount} pate par email bhej sakta hai. Baaki har pata ruk jaata hai.`, "Koi email (prompt injection) Bahi se bahar ke logon ko mail na karwa sake."),
+    e(POLICY_IDS.knownNumbers, POLICY_TARGETS.whatsappSend, "blocked", "WhatsApp sirf clients ko", "Client list ke number aur aapke apne number ke siwa kisi ko message nahi jaata.", "Galat number par paise ki baat na chali jaye."),
   ];
 }

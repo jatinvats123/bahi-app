@@ -12,6 +12,42 @@ Running log across phases. Update at the end of every phase (see CLAUDE.md secti
 - [-] 6. Laya System-1 layer (optional): **skipped** by decision (26 Sep); Laya removed from UI, env and docs
 - [x] **7. Demo hardening and submission** (26 Sep 2026): `demo:reset`, failure drills, network hardening, README + architecture diagram, runbook, pitch; S1-S6 verified live after a reset
 
+## Upgrade phase 2: collections agent (27 Dec 2026)
+
+### Done
+
+- **Emergency stop** (one row per tenant): every call that sends, creates or moves money asks for it last, in the live runtime and the mock twin. Reads still work. If the switch cannot be read, nothing goes out. A stopped tenant's jobs stay queued and do not use up retries. Button on Command and Settings, banner on every page, or "sab rok do" on the owner's WhatsApp.
+- **Jobs**: 3 retries, then a "failed" card with a retry button. Reminder key = invoice + stage + date. 9:00 to 19:00 IST, Monday to Saturday, enforced in the scheduler. Status, dispute, pause and the payment provider are checked right before sending. When a reply is lost Bahi does not guess: it asks the owner before sending again.
+- **Replies**: Gmail threads Bahi started (checked every 5 minutes) and WhatsApp. Model for the label, code for dates and amounts, rules when no model answers. Corrections are saved in `replies`.
+- **Stages** polite, firm, final, notice (1, 7, 15, 30 days, editable), one at a time, fixed texts in Hinglish, English and Hindi, 42 words at most.
+- **MSMED interest** and formal notice at `/notice/<invoice>`; off until the owner confirms both eligibility and the bank rate.
+- **WhatsApp**: hand-written Swytchcode provider `Twilio.whatsapp@1.0.0`, new policy `whatsapp-known-numbers-only`, signed webhook, repeats ignored, email when WhatsApp cannot be used.
+- **Drafts** from a bill photo or voice note; the client must be in the client list.
+- **Home**: due, by age, promises, expected this month, decisions, "Kyun?" lines, 09:00 summary.
+
+### Decisions
+
+- "Agle hafte" = 7 days later, "salary ke baad" = the 7th, a date more than 30 days away is asked. Old bills still start with the polite stage.
+- Photos and voice notes are downloaded straight from Twilio (not through Swytchcode): its replies are JSON and capped at 100 KB. Only this account's Twilio address is allowed.
+- The app needs the Twilio token itself, because webhook signatures are made with it.
+- With APPROVAL_MODE=native, a call Swytchcode already holds can still run after the owner approves it there, even while stopped.
+
+### Verified
+
+- Unit tests, build and e2e in mock mode; the whole reminder, promise, follow-up, dispute, stop, final and notice flow with simulated dates; signed, forged and repeated webhooks on a running server.
+- The Twilio call through the 2.28.5 CLI against a local echo server: form body and Basic auth are correct.
+
+### Not verified yet
+
+- No real WhatsApp message, no real Gmail reminder, no language model on replies, photos or voice notes (no model key in `.env`).
+- `policies.json` with the new WhatsApp rule was not run through `swy policy validate` 2.28 (Docker was off). CI does it on a pull request.
+
+### Manual steps for Jatin
+
+1. Compare the bank rate (6.25% from 4 Dec 2026, from press reports) with the RBI website, then confirm it in Settings.
+2. WhatsApp: fill the Twilio part of `.env` (see `.env.example`), set `BAHI_PUBLIC_URL` to the public address, add `"phone"` to clients in `data/clients.local.json`.
+3. Before rebuilding the live server: it starts reminding every overdue client by itself.
+
 ## Upgrade phase 1: live core (26 Dec 2026)
 
 Goal: from an assistant that sends invoices to an agent that gets small businesses paid.

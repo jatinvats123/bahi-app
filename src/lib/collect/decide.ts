@@ -1,0 +1,150 @@
+import "server-only";
+import { and, desc, eq, like } from "drizzle-orm";
+import { z } from "zod";
+import type { Db } from "../db/client";
+import { decisions, jobs, messages, type DecisionRow } from "../db/schema";
+import type { Integrations } from "../integrations/types";
+import { copyToNotion } from "../notion-copy";
+import { getInvoice, markPaidByOwner, updateInvoice, type Workspace } from "../store/invoices";
+import { REPLY_LABELS } from "./classify";
+import { recordAction } from "./books";
+import { ConfirmedDraftSchema, issueDraft, reopenDraft } from "./drafts";
+import { queueReminder, type PlanPart } from "./remind";
+import { clearCustomerPause, correctReply } from "./replies";
+
+/** The owner answers an open question. Each question is answered once. */
+
+export const AnswerSchema = z.object({
+  answer: z.enum(["yes", "no"]).optional(),
+  /** unclear_reply: what it really meant. */
+  label: z.enum(REPLY_LABELS).optional(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /** draft_invoice: the fields as the owner sees them. */
+  draft: ConfirmedDraftSchema.optional(),
+});
+export type Answer = z.infer<typeof AnswerSchema>;
+type Said = { ok: boolean; message: string };
+
+const no = (message: string): Said => ({ ok: false, message });
+const yes = (message: string): Said => ({ ok: true, message });
+
+export async function answerDecision(db: Db, io: Integrations, id: string, a: Answer, now = new Date()): Promise<Said> {
+  const [d] = await db.select().from(decisions).where(eq(decisions.id, id));
+  if (!d) return no("Ye sawaal nahi mila.");
+  // Check the answer before claiming the question, so a wrong form can be sent again.
+  if (d.kind === "unclear_reply") {
+    if (!a.label) return no("Batayein ki jawab ka matlab kya tha.");
+    if (a.label === "promise" && !a.date) return no("Wade ki tareekh chunein.");
+  } else if (!a.answer) return no("Haan ya nahi chahiye.");
+  if (d.kind === "draft_invoice" && a.answer === "yes" && !a.draft) return no("Client, amount aur due date poore karein.");
+
+  const hit = await db
+    .update(decisions)
+    .set({ status: "done", answer: a.label ?? a.answer ?? null, decidedAt: now })
+    .where(and(eq(decisions.id, id), eq(decisions.status, "open")))
+    .returning({ id: decisions.id });
+  if (!hit.length) return no("Is par faisla pehle hi ho chuka hai.");
+  try {
+    const said = await act(db, io, d, a, now);
+    // The same question may come up again later (a reminder resumed after a no).
+    await db.update(decisions).set({ key: `${d.key}#${id}` }).where(and(eq(decisions.id, id), eq(decisions.status, "done")));
+    return said;
+  } catch (e) {
+    await db.update(decisions).set({ status: "open", answer: null, decidedAt: null }).where(eq(decisions.id, id));
+    throw e;
+  }
+}
+
+async function act(db: Db, io: Integrations, d: DecisionRow, a: Answer, now: Date): Promise<Said> {
+  const workspace = d.workspace as Workspace;
+  const ref = { workspace, customerId: d.customerId, invoiceId: d.invoiceId };
+  const said = a.answer === "yes";
+  const why = (what: string, rule: string, result: string) => recordAction(db, ref, { what, trigger: `Aapka jawab: ${said ? "haan" : "nahi"}`, rule, result });
+  const inv = d.invoiceId;
+
+  switch (d.kind) {
+    case "unclear_reply":
+      await correctReply(db, io, d.replyId!, a.label!, a.date ?? null);
+      return yes("Samajh gaya. Aage isi se seekhenge.");
+
+    case "confirm_payment": {
+      if (!inv) return no("Bill nahi mila.");
+      if (!said) {
+        await updateInvoice(db, inv, { pauseReason: null });
+        await why(d.title, "Paisa nahi mila to reminder wapas chalu", "Reminder phir se chalenge");
+        return yes("Theek hai, reminder phir se chalenge.");
+      }
+      const part = (d.payload as { amountPaise?: number }).amountPaise;
+      await markPaidByOwner(db, inv, now, part);
+      await updateInvoice(db, inv, { pauseReason: null, promisedOn: null });
+      const after = await getInvoice(db, inv, now);
+      if (after) await copyToNotion(io, after);
+      await why(d.title, "Paid sirf webhook ya aapki haan se", after?.status === "paid" ? "Bill paid likha" : "Aadha payment likha");
+      return yes("Khate mein likh diya.");
+    }
+
+    case "part_plan": {
+      if (!inv) return no("Bill nahi mila.");
+      if (!said) {
+        await updateInvoice(db, inv, { pauseReason: null });
+        await why(d.title, "Plan aapki haan ke bina nahi jaata", "Plan nahi bheja, reminder chalu");
+        return yes("Plan nahi bheja. Reminder phir se chalenge.");
+      }
+      const parts = (d.payload as { parts: PlanPart[] }).parts;
+      await updateInvoice(db, inv, { pauseReason: "promise", promisedOn: parts[0]!.dueOn, plan: parts });
+      await queueReminder(db, workspace, { invoiceId: inv, kind: "plan", approved: true }, now);
+      await why(d.title, "Plan sirf aapki haan se", "Plan bhejne ki line mein");
+      return yes("Plan bhej rahe hain.");
+    }
+
+    case "send_final":
+    case "send_notice": {
+      if (!inv) return no("Bill nahi mila.");
+      if (!said) {
+        await updateInvoice(db, inv, { pauseReason: "owner" });
+        await why(d.title, "Aapki haan ke bina nahi jaata", "Is bill ke automatic reminder band");
+        return yes("Nahi bheja. Is bill ke automatic reminder band kar diye.");
+      }
+      const q = await queueReminder(db, workspace, { invoiceId: inv, kind: d.kind === "send_notice" ? "notice" : "final", approved: true }, now);
+      return yes(q.at <= now ? "Bhej rahe hain." : "Subah 9 baje jayega (Som se Shani, 9 se 7).");
+    }
+
+    case "dispute":
+    case "angry": {
+      if (!said) return yes("Reminder band hi rahenge.");
+      if (d.customerId) await clearCustomerPause(db, d.customerId, d.kind === "dispute" ? inv : null);
+      await why(d.title, "Aap hi reminder wapas chalu kar sakte hain", "Reminder phir se chalu");
+      return yes("Suljh gaya. Reminder phir se chalenge.");
+    }
+
+    case "draft_invoice": {
+      if (!said) return yes("Draft hata diya.");
+      const draft = a.draft!;
+      // A large bill can wait minutes for approval, so the answer does not wait for it.
+      void issueDraft(db, io, draft, now).then(
+        (r) => (r.ok ? undefined : reopenDraft(db, d.id, r.message)),
+        (e: unknown) => {
+          console.error("[drafts] sending failed", e);
+          return reopenDraft(db, d.id, "Bhejte waqt gadbad hui. Dobara koshish karein.");
+        },
+      );
+      return yes("Bhej rahe hain. Activity mein dikhega.");
+    }
+
+    case "failed_job": {
+      const jobId = (d.payload as { jobId: number }).jobId;
+      const [job] = await db.select().from(jobs).where(eq(jobs.id, jobId));
+      if (!said || !job) return yes("Theek hai, chhod diya.");
+      // "Not sure it went out" was the owner's call to make; they made it.
+      await db.update(messages).set({ status: "failed" }).where(and(like(messages.id, `out:${job.key}%`), eq(messages.status, "sending")));
+      await db.update(jobs).set({ status: "queued", attempts: 0, runAt: now, lastError: null }).where(eq(jobs.id, jobId));
+      return yes("Dobara koshish kar rahe hain.");
+    }
+  }
+}
+
+/** The newest draft waiting for a yes, for "haan" on WhatsApp. */
+export async function latestDraft(db: Db): Promise<DecisionRow | null> {
+  const [d] = await db.select().from(decisions).where(and(eq(decisions.kind, "draft_invoice"), eq(decisions.status, "open"))).orderBy(desc(decisions.createdAt)).limit(1);
+  return d ?? null;
+}

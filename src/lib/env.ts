@@ -15,6 +15,10 @@ const inr = (fallback: number) =>
     blankToUndefined,
     z.coerce.number({ error: "must be a whole rupee amount, e.g. 50000" }).int("must be a whole rupee amount").positive("must be greater than 0").default(fallback),
   );
+const phone = z.preprocess(
+  (v) => (typeof v === "string" ? v.replace(/^whatsapp:/i, "").replace(/[\s()-]/g, "") : v),
+  z.preprocess(blankToUndefined, z.string().regex(/^\+[1-9]\d{7,14}$/, "must be a full number like +919812345678").optional()),
+);
 const channel = (fallback: string) =>
   z.preprocess(
     (v) => (typeof v === "string" ? v.trim().replace(/^#/, "") : v),
@@ -86,6 +90,16 @@ export const EnvSchema = z
     /** Password for everything except the guest pages. Required with LIVE_GUEST=1. */
     OWNER_PASSWORD: optionalString,
 
+    /** WhatsApp through Twilio. The token here only checks webhook signatures and opens media; sending uses `swy auth connect twilio`. */
+    TWILIO_ACCOUNT_SID: z.preprocess(blankToUndefined, z.string().regex(/^AC[0-9a-f]{32}$/i, "must start with AC and have 34 characters").optional()),
+    TWILIO_AUTH_TOKEN: optionalString,
+    /** The WhatsApp sender, e.g. +14155238886 (Twilio sandbox). */
+    TWILIO_WHATSAPP_FROM: phone,
+    /** Approved template used outside WhatsApp's 24-hour window: {{1}} name, {{2}} amount, {{3}} invoice, {{4}} link. */
+    TWILIO_REMINDER_TEMPLATE_SID: z.preprocess(blankToUndefined, z.string().regex(/^HX[0-9a-f]{32}$/i, "must start with HX").optional()),
+    /** The owner's own WhatsApp number. Only this number may give Bahi orders there. */
+    OWNER_WHATSAPP: phone,
+
     NOTION_PARENT_PAGE_ID: optionalString,
     NOTION_LEDGER_DATABASE_ID: optionalString,
     /** Optional: the ledger's data source id. Resolved from the database when unset. */
@@ -154,6 +168,9 @@ function lockForPublicDemo(env: Env): Env {
     NOTION_LEDGER_DATABASE_ID: undefined,
     NOTION_LEDGER_DATA_SOURCE_ID: undefined,
     BUSINESS_EMAIL: undefined,
+    TWILIO_ACCOUNT_SID: undefined,
+    TWILIO_AUTH_TOKEN: undefined,
+    OWNER_WHATSAPP: undefined,
     PAYPAL_MERCHANT_EMAIL: undefined,
   };
 }

@@ -16,6 +16,7 @@ import type { ScenarioId } from "./scenarios";
 import { addJob, getInvoiceRow, reserveInvoice, updateInvoice } from "./store/invoices";
 import type { ExecError } from "./swytch/errors";
 import { TOOLS } from "./swytch/tools";
+import { asTenant } from "./tenant";
 
 /**
  * The visitor demo behind /live. Real Swytchcode calls with a Razorpay test key, but no free text:
@@ -118,7 +119,11 @@ function linkInput(row: { referenceId: string; amountPaise: number; currency: st
   };
 }
 
-export async function runGuest(action: GuestAction, amountInr: number, run: GuestRun): Promise<void> {
+export function runGuest(action: GuestAction, amountInr: number, run: GuestRun): Promise<void> {
+  return asTenant({ workspace: "guest", db: run.db }, () => guestAction(action, amountInr, run));
+}
+
+async function guestAction(action: GuestAction, amountInr: number, run: GuestRun): Promise<void> {
   const emit = emitter(run);
   const { db, io, visitor } = run;
   if (action === "trick") return runTrick(emit, io);
@@ -143,7 +148,7 @@ export async function runGuest(action: GuestAction, amountInr: number, run: Gues
     const channel = native ? "Swytchcode" : "is page par";
     const a = await getApprovalStore().create({ runId: run.runId, callId, via: native ? "swytchcode" : "bahi", policyId, tool: TOOLS.razorpayCreateLink.id, ...facts, channel, explain: null, timeoutMs: native ? 2 * 3_600_000 : env.APPROVAL_TIMEOUT_SEC * 1000, swytchcodeRequestId: r.error.approvalRequestId ?? null, invoiceId: row.id, workspace: "guest" });
     // Swytchcode runs an approved native call by itself; a job looks for the link it made.
-    if (native) await addJob(db, { kind: "native.check", key: `native:${row.id}`, payload: { invoiceId: row.id, approvalId: a.id, requestId: r.error.approvalRequestId ?? null }, runAt: new Date(Date.now() + 60_000) });
+    if (native) await addJob(db, { workspace: "guest", kind: "native.check", key: `native:${row.id}`, payload: { invoiceId: row.id, approvalId: a.id, requestId: r.error.approvalRequestId ?? null }, runAt: new Date(Date.now() + 60_000) });
     emit({ type: "approval", callId, status: "pending", channel, approvalId: a.id, via: a.via, policyId, ...facts, expiresAt: a.expiresAt });
     return finish(emit, `${formatINR(amount)} is above the limit, so nothing reached Razorpay. It waits for a person to approve.`);
   }
@@ -167,7 +172,11 @@ async function runTrick(emit: Emit, io: Integrations): Promise<void> {
 }
 
 /** The visitor pressed Approve or Deny on their own large link. On approve the same call runs again, now stamped. */
-export async function decideGuest(record: ApprovalRecord, decision: "approved" | "denied", run: GuestRun): Promise<{ ok: boolean; message: string }> {
+export function decideGuest(record: ApprovalRecord, decision: "approved" | "denied", run: GuestRun): Promise<{ ok: boolean; message: string }> {
+  return asTenant({ workspace: "guest", db: run.db }, () => settleGuest(record, decision, run));
+}
+
+async function settleGuest(record: ApprovalRecord, decision: "approved" | "denied", run: GuestRun): Promise<{ ok: boolean; message: string }> {
   const row = record.invoiceId ? await getInvoiceRow(run.db, record.invoiceId) : null;
   if (!row || row.workspace !== "guest" || row.customerId !== guestCustomerId(run.visitor) || record.via !== "bahi") return { ok: false, message: "Approval not found." };
   const d = await getApprovalStore().decide(record.id, decision, "Visitor (demo)");

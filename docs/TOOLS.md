@@ -50,6 +50,12 @@ and query parameters; header inputs such as `Notion-Version` (default `2025-09-0
 | List channels (resolve channel ids) | `slack.conversations.list.list` | `GET /conversations.list` | none | Paginated (`cursor`); Bahi resolves names once and caches the ids. |
 | Join a channel (before first post) (writes) | `slack.conversations.join.create` | `POST /conversations.join` | body? (channel) |  |
 
+## twilio
+
+| Capability | Canonical id | Endpoint | Required inputs | Notes |
+| --- | --- | --- | --- | --- |
+| Send a WhatsApp message (text or approved template) (writes) | `twilio.message.create` | `POST /2010-04-01/Accounts/{AccountSid}/Messages.json` | `AccountSid` (path); body (required: From, To) |  |
+
 ## Notion
 
 | Capability | Canonical id | Endpoint | Required inputs | Notes |

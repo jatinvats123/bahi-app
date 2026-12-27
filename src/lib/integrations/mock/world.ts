@@ -7,6 +7,7 @@ import { TOOLS, type ToolKey } from "../../swytch/tools";
 import { INTEGRATION_LABEL } from "../../verbs";
 import type { InvoiceStatus } from "../../ledger";
 import type { CallInput, PastCall } from "../../guardrails/policies";
+import { stopProblem } from "../../guardrails/stop";
 import { failure, type Outcome } from "../result";
 import { mockPoliciesFor, mockPolicyCheck } from "./policy";
 import { NOTION_STATUS_FROM_APP, type CallCtx, type EmailMessage, type LedgerRow, type PaymentLink, type PaypalInvoice, type SlackPost } from "../types";
@@ -50,6 +51,7 @@ export interface MockWorld {
   ledger: Map<string, LedgerRow>;
   inbox: Map<string, EmailMessage>;
   sent: { id: string; threadId: string; to: string; subject: string; text: string }[];
+  whatsapp: { id: string; to: string; text: string }[];
   slack: (SlackPost & { text: string })[];
   /** Razorpay links by plink id. */
   links: Map<string, PaymentLink>;
@@ -60,7 +62,7 @@ export interface MockWorld {
 
 function seed(now: Date): MockWorld {
   const clients = new Map(getClients().map((c) => [c.id, c]));
-  const w: MockWorld = { invoices: new Map(), ledger: new Map(), inbox: new Map(), sent: [], slack: [], links: new Map(), history: [], seq: 100 };
+  const w: MockWorld = { invoices: new Map(), ledger: new Map(), inbox: new Map(), sent: [], whatsapp: [], slack: [], links: new Map(), history: [], seq: 100 };
   for (const inv of getInvoices(now)) {
     const client = clients.get(inv.clientId);
     w.invoices.set(inv.id, {
@@ -169,7 +171,7 @@ export async function mockCall<T>(key: ToolKey, ctx: CallCtx | undefined, summar
   const emit = ctx?.onEvent;
   const ms = fakeMs(def.id);
   emit?.({ type: "tool_call", callId, integration: def.integration, tool: def.id, inputSummary: summary });
-  const blocked = policyInput ? mockPolicyCheck(def.id, policyInput, mockWorld().history) : null;
+  const blocked = (await stopProblem(def)) ?? (policyInput ? mockPolicyCheck(def.id, policyInput, mockWorld().history) : null);
   if (policyInput && !blocked) mockWorld().history.push({ tool: def.id, input: policyInput, at: Date.now() });
   let out: Outcome<T>;
   if (blocked) {

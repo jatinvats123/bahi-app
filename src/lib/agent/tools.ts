@@ -3,11 +3,17 @@ import { randomUUID } from "node:crypto";
 import { tool } from "ai";
 import { z } from "zod";
 import { ensureLink } from "../billing/links";
+import { contactOf, getBill, recordAction } from "../collect/books";
+import { answersToBahi, takeEmailReply } from "../collect/inbox";
+import { holdReason, queueReminder } from "../collect/remind";
+import { inSendWindow, reminderKey } from "../collect/schedule";
+import { deliver, SendError } from "../collect/send";
+import { messageProblem } from "../collect/text";
 import { computeBrief, toBriefInvoice } from "../brief";
 import type { Db } from "../db/client";
 import type { InvoiceRow } from "../db/schema";
 import type { RunEventDraft } from "../events";
-import { formatINR, istDateKey } from "../format";
+import { formatINR, formatIST, istDateKey } from "../format";
 import type { ApprovalStore } from "../guardrails/approvals";
 import { holdForApproval } from "../guardrails/desk";
 import { invoiceIntentKey as intentKeyFor } from "../guardrails/intent-key";
@@ -483,9 +489,19 @@ export function createAgentTools(ctx: AgentToolContext) {
         if (!list.ok) return fromExec(list.error);
         if (list.value.length === 0) return { ok: true, count: 0, emails: [] };
         const msgs = await Promise.all(list.value.map((m) => io.gmail.getMessage(m.id, call)));
-        const emails = msgs.flatMap((r) => (r.ok ? [emailView(r.value)] : []));
+        // Answers to Bahi's own reminders have fixed rules (promise, dispute, payment claim), so they
+        // are handled in code here and the model only hears about them.
+        const answers = await answersToBahi(db, list.value);
+        const byId = new Map(msgs.flatMap((r) => (r.ok ? [[r.value.id, r.value] as const] : [])));
+        for (const a of answers) {
+          const m = byId.get(a.mail.id);
+          if (!m) continue;
+          await takeEmailReply(db, io, a.about, m);
+          byId.delete(m.id);
+        }
+        const emails = [...byId.values()].map(emailView);
         const failed = msgs.filter((r) => !r.ok).length;
-        return { ok: true, count: emails.length, emails, ...(failed ? { unreadable: failed } : {}) };
+        return { ok: true, count: emails.length, emails, ...(answers.length ? { handledReplies: `${answers.length} answer(s) to reminders were handled by Bahi's own rules; the owner sees them on the home screen.` } : {}), ...(failed ? { unreadable: failed } : {}) };
       }),
     }),
 
@@ -510,11 +526,11 @@ export function createAgentTools(ctx: AgentToolContext) {
 
     send_payment_reminder: tool({
       description:
-        "Email a polite payment reminder to the client's contact email for one unpaid invoice, then record today's date as the last reminder. Bahi adds the invoice details, pay link and signature; you write only the short message.",
+        "Send the client a polite payment reminder for one unpaid invoice (WhatsApp or email, Bahi picks), then record the date. Goes out 9:00 to 19:00 IST, Monday to Saturday; at other times it returns status queued with the time it will go. Skipped with a reason when the client promised a date or disputes the bill. Bahi adds the invoice details, pay link and signature; you write only the short message, at most 30 words.",
       inputSchema: z.object({
         clientId: z.string(),
         invoiceId: z.string(),
-        message: z.string().min(10).max(1200).describe("Short, respectful reminder text (greeting, invoice, amount, days late, thanks). No threats."),
+        message: z.string().min(10).max(400).describe("Short, respectful reminder text (greeting, invoice, amount, days late, thanks). No threats."),
       }),
       execute: guarded(ctx, async (input: { clientId: string; invoiceId: string; message: string }) => {
         const client = findClientById(input.clientId);
@@ -527,31 +543,49 @@ export function createAgentTools(ctx: AgentToolContext) {
         if (inv.lastReminderOn && dayDiff(inv.lastReminderOn, t) < 1) {
           return { ok: true, skipped: true, message: `Already reminded ${client.name} about ${inv.id} today (one reminder per invoice per day).` };
         }
+        const before = await getBill(db, inv.id);
+        const paused = before ? holdReason(before, "manual") : null;
+        if (paused) return { ok: true, skipped: true, message: `${client.name}: ${paused}. No reminder sent.` };
         const live = await providerStatus(inv);
         if (live.ok && live.paid) return fail("already_paid", `${inv.provider === "paypal" ? "PayPal" : "Razorpay"} shows ${inv.id} as paid. No reminder sent.`);
 
-        const lines = [
+        const text = [
           input.message.trim(),
           "",
-          `Invoice: ${inv.id} (${inv.description})`,
-          `Amount: ${formatINR(inv.amountInr - inv.paidInr)}${inv.paidInr ? ` remaining of ${formatINR(inv.amountInr)}` : ""}, due ${inv.dueOn}`,
+          `${inv.id}: ${inv.description}`,
+          `Amount: ${formatINR(inv.amountInr - inv.paidInr)}, due ${inv.dueOn}`,
           ...(inv.payUrl ? [`Pay here: ${inv.payUrl}`] : []),
           "",
-          `Regards,`,
           ctx.config.businessName,
-        ];
-        const sent = await io.gmail.sendEmail({ to: client.email, subject: `Payment reminder: ${inv.description} (${formatINR(inv.amountInr - inv.paidInr)})`, text: lines.join("\n") }, call);
-        if (!sent.ok) {
-          if (sent.error.kind === "policy_blocked") {
-            await onPolicyBlock(sent.error, `reminder email to ${client.email}`, false);
-            return { ...fromExec(sent.error), alertPosted: true, hint: "Swytchcode blocked the email before it was sent. Bahi already posted the Slack alert. Tell the owner the client's email needs checking." };
+        ].join("\n");
+        const problem = messageProblem(text);
+        if (problem) return fail("message_not_ok", problem, { hint: "Write a shorter, polite message and call again." });
+        if (!inSendWindow(ctx.now())) {
+          const q = await queueReminder(db, "owner", { invoiceId: inv.id, kind: "manual", text }, ctx.now());
+          emit({ type: "thinking", text: `Reminder abhi nahi jaata (Som se Shani, 9 se 7). ${client.name} ka ${formatIST(q.at)} ko jayega.` });
+          return { ok: true, status: "queued", client: client.name, invoiceId: inv.id, sendsAt: formatIST(q.at), message: "Reminders go out 9:00 to 19:00 IST, Monday to Saturday. It is queued and will be checked again before it goes." };
+        }
+        // Someone may have paid or answered while the provider was being asked.
+        const bill = await getBill(db, inv.id);
+        const held = bill ? holdReason(bill, "manual") : "Bill nahi mila";
+        if (!bill || held) return fail("not_open", `${held}. No reminder sent.`);
+        const to = contactOf(bill.customer);
+        let sent;
+        try {
+          sent = await deliver(db, io, { key: reminderKey(inv.id, "manual", t), workspace: "owner", customerId: client.id, invoiceId: inv.id, kind: "manual", phone: to.phone, email: client.email, subject: `Payment reminder: ${inv.description} (${formatINR(inv.amountInr - inv.paidInr)})`, text, template: { "1": to.name, "2": formatINR(inv.amountInr - inv.paidInr), "3": inv.id, "4": inv.payUrl ?? "" } }, ctx.now(), call);
+        } catch (e) {
+          if (!(e instanceof SendError)) throw e;
+          if (e.error.kind === "policy_blocked") {
+            await onPolicyBlock(e.error, `reminder to ${client.name}`, false);
+            return { ...fromExec(e.error), alertPosted: true, hint: "Blocked before it was sent. Bahi already posted the Slack alert. Tell the owner why." };
           }
-          return fromExec(sent.error);
+          return fromExec(e.error);
         }
         await updateInvoice(db, inv.id, { lastReminderOn: t });
+        await recordAction(db, { customerId: client.id, invoiceId: inv.id }, { what: `Reminder: ${client.name}, ${formatINR(inv.amountInr - inv.paidInr)} (${inv.id})`, trigger: "Aapne yaad dilane ko kaha", rule: "Ek bill par din mein ek reminder", result: `${sent.how} se bheja` });
         const copy = await mirror(inv.id);
         state.moneyActions.push(`Reminder to ${client.name} for ${inv.id}`);
-        return { ok: true, client: client.name, to: client.email, invoiceId: inv.id, amountInr: inv.amountInr - inv.paidInr, lastReminder: t, ...copy };
+        return { ok: true, client: client.name, via: sent.channel, invoiceId: inv.id, amountInr: inv.amountInr - inv.paidInr, lastReminder: t, ...copy };
       }),
     }),
 

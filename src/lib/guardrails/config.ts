@@ -14,6 +14,7 @@ export function guardrailConfig(): GuardrailConfig {
     // The directory (with data/clients.local.json overrides) plus the committed placeholder
     // addresses, so mock mode and tests agree whether or not a local overrides file exists.
     allowedRecipients: [...new Set([...getClientDirectory(), ...getClients()].map((c) => c.email.toLowerCase()))],
+    allowedNumbers: [...getClientDirectory().flatMap((c) => c.phone ?? []), ...(env.OWNER_WHATSAPP ? [env.OWNER_WHATSAPP] : [])],
     approvalMode: env.APPROVAL_MODE,
   };
 }

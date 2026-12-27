@@ -2,7 +2,8 @@ import "server-only";
 import { getEnv } from "./env";
 import type { Integration } from "./events";
 import type { Integrations } from "./integrations/types";
-import type { Outcome } from "./integrations/result";
+import { failure, success, type Outcome } from "./integrations/result";
+import { whatsappMissing } from "./integrations/twilio/live";
 import type { ExecError } from "./swytch/errors";
 import { paypalEndpointProblem } from "./swytch/project";
 import { getSwytchRuntime } from "./swytch/runtime";
@@ -49,7 +50,7 @@ export interface HealthReport {
 }
 
 /** Provider slugs as the swy CLI spells them (see its "run swytchcode auth connect Slack" hints). */
-export const PROVIDER_SLUG: Record<Integration, string> = { razorpay: "razorpay", paypal: "PayPal", gmail: "Gmail", slack: "Slack", notion: "Notion", jira: "Jira" };
+export const PROVIDER_SLUG: Record<Integration, string> = { razorpay: "razorpay", paypal: "PayPal", gmail: "Gmail", slack: "Slack", notion: "Notion", twilio: "twilio --library whatsapp", jira: "Jira" };
 
 const SLOW_MS = 6000;
 
@@ -109,6 +110,12 @@ export function checkIntegrations(i: Integrations): Promise<IntegrationHealth[]>
     check("gmail", "List unread (1)", async () => {
       const r = await i.gmail.listUnread({ max: 1 });
       return r.ok ? { ...r, value: r.value.length ? "inbox reachable, unread mail waiting" : "inbox reachable, nothing unread" } : r;
+    }),
+    check("twilio", "Setup", async () => {
+      // No free read exists for WhatsApp, so this checks the setup and sends nothing.
+      if (i.mode === "mock") return success("mock");
+      const missing = whatsappMissing();
+      return missing.length ? failure<string>({ kind: "not_found", message: `set ${missing.join(", ")}. Until then reminders go by email.` }) : success("number and signing token are set");
     }),
     check("slack", "List channels", async () => {
       const r = await i.slack.resolveChannel(env.SLACK_OPS_CHANNEL);
