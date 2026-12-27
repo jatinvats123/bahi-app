@@ -34,7 +34,7 @@ The first Phase 4 prompt (tasks 1 to 8, attacks a to h) was lost. `docs/PHASE4.m
 ### Live (27 Dec 2026, 10:25 PM)
 
 - The live server runs this build at a fixed public address, with a second Razorpay test account (the first has no links left). From a browser on the public address: 15 of 15 attacks stopped, 4 of 4 actions worked, 23 seconds, first step after 0.86 s. Photo and voice note were really read, by Groq.
-- The webhook of the new Razorpay account is not set up yet, so a payment shows up with the hourly check at the latest.
+- Webhook: a ₹100 UPI test payment was in the ledger 3 seconds after it was paid. Before that, two payments whose messages were refused (wrong secret) were found by the hourly check and added once each.
 
 ### Groq alone (27 Dec 2026, evening)
 
@@ -50,13 +50,13 @@ The first Phase 4 prompt (tasks 1 to 8, attacks a to h) was lost. `docs/PHASE4.m
 
 ### Known issues
 
-- Not run: the full WhatsApp cycle and WhatsApp approvals (no Twilio values), a real missed webhook.
+- Not run: the full WhatsApp cycle and WhatsApp approvals (no Twilio values).
 - Slack and WhatsApp messages to the owner stay Hinglish. In Hindi, sentences Bahi writes itself stay Hinglish.
 - The 150 test labels are still not checked by hand.
 
 ### Manual steps for Jatin
 
-1. Razorpay: add the webhook in the new account (docs/SETUP.md, 0a).
+1. Razorpay: 24 of 30 test links are left on this account.
 2. Gemini: wait for the appeal. Not needed for the demo. Do not make another project or account to get around the suspension.
 3. Twilio: fill the Twilio part of `.env`, `OWNER_WHATSAPP` and `BAHI_PUBLIC_URL` (docs/SETUP.md, 0a2).
 4. Sign up on the live server, then `docker compose exec bahi npm run shop -- claim <your email>` to own the first shop.
