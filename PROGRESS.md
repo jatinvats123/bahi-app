@@ -44,7 +44,7 @@ Running log across phases. Update at the end of every phase (see CLAUDE.md secti
 
 ### Manual steps for Jatin
 
-1. Compare the bank rate (6.25% from 4 Dec 2026, from press reports) with the RBI website, then confirm it in Settings.
+1. Bank rate 6.25% from 4 Dec 2026: confirmed by Jatin on 27 Dec 2026. To show interest, tick eligibility and the rate in Settings.
 2. WhatsApp: fill the Twilio part of `.env` (see `.env.example`), set `BAHI_PUBLIC_URL` to the public address, add `"phone"` to clients in `data/clients.local.json`.
 3. Before rebuilding the live server: it starts reminding every overdue client by itself.
 

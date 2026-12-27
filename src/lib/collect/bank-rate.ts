@@ -2,7 +2,7 @@
  * RBI Bank Rate, per cent a year, by the date it took effect. MSMED Act interest is three times this.
  * Add a line at the end when the RBI changes it; the owner is then asked to confirm again before any
  * interest is shown. Checked 27 Dec 2026 against press reports of each policy, not the RBI's own
- * release: compare with https://www.rbi.org.in (Current Rates > Bank Rate).
+ * release. Jatin confirmed 6.25% on 27 Dec 2026. For the next change, compare with https://www.rbi.org.in (Current Rates > Bank Rate).
  */
 export const BANK_RATES: readonly { from: string; pct: number }[] = [
   { from: "2023-02-08", pct: 6.75 },
