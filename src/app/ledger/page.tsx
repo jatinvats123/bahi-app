@@ -30,16 +30,16 @@ export default async function LedgerPage() {
     <div className="pb-16">
       <PageHeader
         title="Ledger"
-        lead={`${config.businessName} ka khata. Notion ledger asli source hai; har badlav Swytchcode se hota hai.`}
+        lead={`${config.businessName} ka khata. Paisa tabhi "paid" hota hai jab Razorpay ka verified webhook aaye ya aap khud batayein.`}
         margin={<span className="num text-[11px] text-ink-faint-text">{formatDateIST(now)}</span>}
       />
 
       <div className="after-margin max-w-[1180px]">
         {ledger.source === "unavailable" ? (
           <div className="paper-card px-5 py-6">
-            <p className="font-serif text-lg text-ink">Notion ledger padh nahi paaye.</p>
+            <p className="font-serif text-lg text-ink">Ledger padh nahi paaye.</p>
             <p className="mt-1 text-sm text-ink-soft">
-              Settings mein Notion ka status dekho, ya npm run setup:notion chalao. Demo ke liye SWYTCH_MODE=mock rakho.
+              Database chal raha hai ya nahi dekho. Demo ke liye SWYTCH_MODE=mock rakho.
             </p>
             {ledger.problem ? <p className="num mt-2 text-[12px] break-words text-ink-faint-text">{ledger.problem}</p> : null}
             <RefreshButton />
@@ -51,7 +51,7 @@ export default async function LedgerPage() {
               <Figure label="Late" value={formatINR(hisaab.overdue)} tone="text-blocked-ink" />
               <Figure label="Aaj aaya" value={formatINR(hisaab.receivedToday)} tone="text-paid-ink" />
             </dl>
-            <LedgerTable invoices={ledger.invoices} today={istDateKey(now)} jiraBaseUrl={config.jiraBaseUrl} />
+            <LedgerTable invoices={ledger.invoices} today={istDateKey(now)} />
           </>
         )}
       </div>

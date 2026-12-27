@@ -7,16 +7,14 @@
  *
  * Why each change exists (all verified against swytchcode 2.23.5, 25 Sep 2026):
  * 1. tooling.json mode "sandbox" sends every call to each integration's
- *    sandbox_endpoint, which is http://localhost for Gmail, Slack, Notion, Jira and
+ *    sandbox_endpoint, which is http://localhost for Gmail, Slack, Notion and
  *    PayPal. Real calls need mode "production" (the production_endpoint).
  * 2. PayPal's bundle lists http://localhost for BOTH endpoints. We pin both to
  *    https://api-m.sandbox.paypal.com, so PayPal can only ever reach the sandbox,
  *    whatever the mode. The runtime also refuses PayPal calls otherwise.
- * 3. Jira's production_endpoint is the placeholder https://your-domain.atlassian.net.
- *    We set it from JIRA_BASE_URL.
- * 4. Idempotency is off by default. PayPal honours the PayPal-Request-Id header, so
+ * 3. Idempotency is off by default. PayPal honours the PayPal-Request-Id header, so
  *    we turn on Swytchcode's dynamic idempotency with that header name.
- * 5. OAuth providers get on_401 = refresh_and_retry (tokens expire mid-demo).
+ * 4. OAuth providers get on_401 = refresh_and_retry (tokens expire mid-demo).
  * It also checks that every tool Bahi uses is enabled in tooling.json.
  */
 import { readFileSync, writeFileSync } from "node:fs";
@@ -51,7 +49,8 @@ async function main() {
     }
   };
 
-  set("tooling.json", tooling, "mode", "production", "mode");
+  // Never changed from here: production is where Gmail, Slack and Notion live, and it is the owner's call.
+  if (tooling.mode !== "production") problems.push(`tooling.json mode is "${String(tooling.mode)}". Gmail, Slack and Notion have no sandbox endpoint, so they need "production". Set it yourself if that is what you want.`);
 
   for (const [key, entry] of Object.entries(manifest)) {
     if (!declared.has(key)) continue;
@@ -60,11 +59,6 @@ async function main() {
       set("manifest.json", entry, "sandbox_endpoint", PAYPAL_SANDBOX, `${key} sandbox_endpoint`);
       set("manifest.json", entry, "production_endpoint", PAYPAL_SANDBOX, `${key} production_endpoint`);
       set("manifest.json", policy, "idempotency", { mode: "dynamic", header_name: "PayPal-Request-Id", scope: "call" }, `${key} idempotency`);
-    }
-    if (key.startsWith("Jira.")) {
-      const base = process.env.JIRA_BASE_URL?.trim().replace(/\/+$/, "");
-      if (base) set("manifest.json", entry, "production_endpoint", base, `${key} production_endpoint`);
-      else problems.push("JIRA_BASE_URL is not set in .env.local (e.g. https://yourname.atlassian.net); Jira calls will fail until it is.");
     }
     const auth = entry.auth as { type?: string } | undefined;
     if (auth?.type === "oauth2") set("manifest.json", policy, "on_401", "refresh_and_retry", `${key} on_401`);

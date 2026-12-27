@@ -12,6 +12,82 @@ Running log across phases. Update at the end of every phase (see CLAUDE.md secti
 - [-] 6. Laya System-1 layer (optional): **skipped** by decision (26 Sep); Laya removed from UI, env and docs
 - [x] **7. Demo hardening and submission** (26 Sep 2026): `demo:reset`, failure drills, network hardening, README + architecture diagram, runbook, pitch; S1-S6 verified live after a reset
 
+## Upgrade phase 2: collections agent (27 Dec 2026)
+
+### Done
+
+- **Emergency stop** (one row per tenant): every call that sends, creates or moves money asks for it last, in the live runtime and the mock twin. Reads still work. If the switch cannot be read, nothing goes out. A stopped tenant's jobs stay queued and do not use up retries. Button on Command and Settings, banner on every page, or "sab rok do" on the owner's WhatsApp.
+- **Jobs**: 3 retries, then a "failed" card with a retry button. Reminder key = invoice + stage + date. 9:00 to 19:00 IST, Monday to Saturday, enforced in the scheduler. Status, dispute, pause and the payment provider are checked right before sending. When a reply is lost Bahi does not guess: it asks the owner before sending again.
+- **Replies**: Gmail threads Bahi started (checked every 5 minutes) and WhatsApp. Model for the label, code for dates and amounts, rules when no model answers. Corrections are saved in `replies`.
+- **Stages** polite, firm, final, notice (1, 7, 15, 30 days, editable), one at a time, fixed texts in Hinglish, English and Hindi, 42 words at most.
+- **MSMED interest** and formal notice at `/notice/<invoice>`; off until the owner confirms both eligibility and the bank rate.
+- **WhatsApp**: hand-written Swytchcode provider `Twilio.whatsapp@1.0.0`, new policy `whatsapp-known-numbers-only`, signed webhook, repeats ignored, email when WhatsApp cannot be used.
+- **Drafts** from a bill photo or voice note; the client must be in the client list.
+- **Home**: due, by age, promises, expected this month, decisions, "Kyun?" lines, 09:00 summary.
+
+### Decisions
+
+- "Agle hafte" = 7 days later, "salary ke baad" = the 7th, a date more than 30 days away is asked. Old bills still start with the polite stage.
+- Photos and voice notes are downloaded straight from Twilio (not through Swytchcode): its replies are JSON and capped at 100 KB. Only this account's Twilio address is allowed.
+- The app needs the Twilio token itself, because webhook signatures are made with it.
+- With APPROVAL_MODE=native, a call Swytchcode already holds can still run after the owner approves it there, even while stopped.
+
+### Verified
+
+- Unit tests, build and e2e in mock mode; the whole reminder, promise, follow-up, dispute, stop, final and notice flow with simulated dates; signed, forged and repeated webhooks on a running server.
+- The Twilio call through the 2.28.5 CLI against a local echo server: form body and Basic auth are correct.
+
+### Not verified yet
+
+- No real WhatsApp message, no real Gmail reminder, no language model on replies, photos or voice notes (no model key in `.env`).
+- `policies.json` with the new WhatsApp rule was not run through `swy policy validate` 2.28 (Docker was off). CI does it on a pull request.
+
+### Manual steps for Jatin
+
+1. Bank rate 6.25% from 4 Dec 2026: confirmed by Jatin on 27 Dec 2026. To show interest, tick eligibility and the rate in Settings.
+2. WhatsApp: fill the Twilio part of `.env` (see `.env.example`), set `BAHI_PUBLIC_URL` to the public address, add `"phone"` to clients in `data/clients.local.json`.
+3. Before rebuilding the live server: it starts reminding every overdue client by itself.
+
+## Upgrade phase 1: live core (26 Dec 2026)
+
+Goal: from an assistant that sends invoices to an agent that gets small businesses paid.
+
+### Done
+
+- **Ledger in Postgres** (`src/lib/db`, Drizzle, migrations in `drizzle/`): customers, invoices, payments, events, approvals, jobs. Money in minor units, "overdue" worked out from `dueOn`. `DATABASE_URL`, or embedded Postgres (PGlite) without it; mock mode and tests use it in memory. Notion is an optional copy.
+- **Razorpay** as a hand-written Swytchcode provider (`Razorpay.payment_links@1.0.0`). Standard links, no `upi_link`. INR clients use Razorpay, others (`"currency": "USD"`) PayPal.
+- **Webhook** `/api/webhooks/razorpay`: signature on the raw body, repeats ignored by event id and payment id, payment + invoice in one transaction, full and partial.
+- **Policies version 2**: 9 rules, 6 new with inline tests. PAN and Aadhaar in code. CI validates both approval modes.
+- **Approvals**: desk (default) and native. **Jobs**: payment follow-up, lost replies, native approvals.
+- **Visitor demo** `/live`: real calls, fixed recipient, capped per address and day, LIVE TEST or RECORDED on each run, "Try to trick Bahi". `OWNER_PASSWORD` guards everything else (`src/proxy.ts`).
+- **Docker**: app + CLI 2.28.5 + Postgres, credentials on a volume.
+- **Removed**: Jira (adapter, tools, env, scripts), PayPal as the default, 11 allowed tools nothing used. The Jira bundle files are still in `.swytchcode/integrations/Jira`; `"jira"` stays in the event enum so old recordings play.
+
+### Learned (trust these over the docs)
+
+- swytchcode 2.28 ignores stdin for a named tool unless `--stdin` is passed. 2.23 rejects version-2 policies and then stops every call.
+- A custom provider with a user name and password needs `auth.type` and `init_details.auth_type` = `basic_auth`. `api_key` sends `Bearer`. `RAZORPAY_API_KEY` shows in `swy whoami` but is not used for calls, so the key must be connected.
+- `SWYTCHCODE_BASE_URL_RAZORPAY_PAYMENT_LINKS` had no effect on this provider; tests change `manifest.json` instead.
+- Windows Smart App Control blocks the unsigned 2.28.5 exe. 2.23.5 is installed on this laptop, so live mode here means Docker.
+- `npm install` on Windows drops Linux-only entries from `package-lock.json`, which breaks `npm ci` on Linux. Update the lockfile inside a Linux container.
+- The project already ran in Swytchcode `production` mode: Gmail, Slack and Notion have no sandbox endpoint.
+- Razorpay blocks many tunnel services. With a `trycloudflare.com` address no webhook arrived for a paid link, though the address was reachable (cause not confirmed). The next payment, through zrok, arrived in about 3 seconds.
+
+### Verified live (27 Dec 2026, Docker on the laptop, Razorpay test mode, CLI 2.28.5)
+
+- **Link**: ₹500 and ₹100 links created and present in Razorpay's own list.
+- **Payment**: the ₹100 link was paid by UPI in test mode; the signed `payment_link.paid` webhook made the invoice Paid about 3 seconds later, and the `payment.confirm` job finished.
+- **Fake refund**: `block-refund-unknown-payment`, exit code 6, no network call.
+- **Large link**: ₹75,000 held by `link-approval-over-threshold`; created only after Approve.
+- **Repeat link**: same customer and amount within 10 minutes stopped by `block-repeat-payment-link`.
+- **Public address**: owner pages 401 without the password; unsigned and forged webhooks 401.
+
+### Known issues
+
+- A webhook that never arrives leaves the invoice at Sent with its Pay button, although Razorpay says paid (seen with one ₹500 test link). Nothing checks for this yet.
+- Not run live yet: a part payment, the agent with a real model on the new code, Gmail/Slack/Notion in Docker, native approval mode. `/live` was not checked on a phone or in dark mode.
+- CI has not run on this branch.
+
 ## Phase 7: demo hardening and submission (done)
 
 ### Done

@@ -1,0 +1,108 @@
+import "server-only";
+import { and, eq, gt } from "drizzle-orm";
+import type { Db } from "../db/client";
+import { messages } from "../db/schema";
+import { getEnv } from "../env";
+import { STOP_ID } from "../guardrails/stop";
+import type { CallCtx, Integrations } from "../integrations/types";
+import { whatsappMissing } from "../integrations/twilio/live";
+import type { ExecError } from "../swytch/errors";
+import type { Workspace } from "../store/invoices";
+
+/**
+ * One message to one customer, at most once per key. WhatsApp first (free text inside its
+ * 24-hour window, an approved template outside it), email otherwise.
+ */
+
+const WINDOW_MS = 24 * 3_600_000;
+
+/** The other side wrote to us on WhatsApp in the last 24 hours. */
+export async function whatsappWindowOpen(db: Db, phone: string, now = new Date()): Promise<boolean> {
+  const [m] = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(eq(messages.peer, phone), eq(messages.direction, "in"), eq(messages.channel, "whatsapp"), gt(messages.at, new Date(now.getTime() - WINDOW_MS))))
+    .limit(1);
+  return Boolean(m);
+}
+
+export class SendError extends Error {
+  constructor(readonly error: ExecError) {
+    super(error.message);
+  }
+}
+/** The emergency stop caught the call. The job goes back in the queue instead of failing. */
+export class StoppedError extends SendError {}
+
+export interface Outgoing {
+  key: string;
+  workspace: Workspace;
+  customerId: string;
+  invoiceId: string;
+  kind: string;
+  phone: string | null;
+  email: string;
+  subject: string;
+  text: string;
+  /** Longer email body (formal notice). WhatsApp always gets `text`. */
+  emailText?: string;
+  /** Values for the approved template, or null when this message has no template. */
+  template: Record<string, string> | null;
+}
+
+/** The provider may have sent it although we have no answer. Sending again could message someone twice. */
+function maybeSent(e: ExecError): boolean {
+  return e.kind === "timeout" || e.kind === "network" || (e.httpStatus ?? 0) >= 500;
+}
+
+export async function deliver(db: Db, io: Integrations, m: Outgoing, now = new Date(), ctx?: CallCtx): Promise<{ channel: "whatsapp" | "email"; how: string }> {
+  const id = `out:${m.key}`;
+  const base = { workspace: m.workspace, direction: "out" as const, customerId: m.customerId, invoiceId: m.invoiceId, kind: m.kind, body: m.text };
+  const fresh = await db.insert(messages).values({ id, ...base, channel: "email", peer: m.email, status: "sending", at: now }).onConflictDoNothing().returning({ id: messages.id });
+  if (!fresh.length) {
+    const [old] = await db.select().from(messages).where(eq(messages.id, id));
+    if (old?.status === "sent") return { channel: old.channel, how: "already sent" };
+    if (old?.status === "sending") throw new Error("Pata nahi pichhli baar message gaya ya nahi, isliye dobara nahi bheja.");
+    await db.update(messages).set({ status: "sending" }).where(eq(messages.id, id));
+  }
+  const save = (patch: Partial<typeof messages.$inferInsert>) => db.update(messages).set(patch).where(eq(messages.id, id));
+  const failed = async (e: ExecError): Promise<never> => {
+    if (!maybeSent(e)) await save({ status: "failed" });
+    if (e.policyId === STOP_ID) throw new StoppedError(e);
+    throw new SendError(e);
+  };
+
+  let note = "";
+  if (m.phone && (io.mode === "mock" || whatsappMissing().length === 0)) {
+    const sid = getEnv().TWILIO_REMINDER_TEMPLATE_SID;
+    const open = await whatsappWindowOpen(db, m.phone, now);
+    const content = open ? { text: m.text } : sid && m.template ? { template: { sid, variables: m.template } } : null;
+    if (content) {
+      const r = await io.whatsapp.send({ to: m.phone, ...content }, ctx);
+      if (r.ok) {
+        await save({ status: "sent", channel: "whatsapp", peer: m.phone, providerId: r.value.id });
+        return { channel: "whatsapp", how: open ? "WhatsApp" : "WhatsApp template" };
+      }
+      if (r.error.policyId === STOP_ID || maybeSent(r.error)) return failed(r.error);
+      note = "WhatsApp ne mana kiya, isliye email";
+    } else {
+      note = "WhatsApp ki 24 ghante ki khidki band thi, isliye email";
+    }
+  }
+
+  const r = await io.gmail.sendEmail({ to: m.email, subject: m.subject, text: m.emailText ?? m.text }, ctx);
+  if (!r.ok) return failed(r.error);
+  await save({ status: "sent", channel: "email", peer: m.email, providerId: r.value.id, threadId: r.value.threadId });
+  return { channel: "email", how: note || "email" };
+}
+
+/** Tell the owner now: Slack always, WhatsApp too when its 24-hour window is open. Never throws. */
+export async function tellOwner(db: Db, io: Integrations, text: string): Promise<void> {
+  const env = getEnv();
+  const slack = await io.slack.postAlert(text);
+  if (!slack.ok) console.warn("[collect] owner alert did not reach Slack:", slack.error.message);
+  if (env.OWNER_WHATSAPP && (await whatsappWindowOpen(db, env.OWNER_WHATSAPP))) {
+    const r = await io.whatsapp.send({ to: env.OWNER_WHATSAPP, text });
+    if (!r.ok) console.warn("[collect] owner alert did not reach WhatsApp:", r.error.message);
+  }
+}

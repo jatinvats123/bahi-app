@@ -1,12 +1,12 @@
 "use client";
 
-import { ArrowSquareOutIcon, KanbanIcon, MagnifyingGlassIcon, PaypalLogoIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowSquareOutIcon, CurrencyInrIcon, MagnifyingGlassIcon, PaypalLogoIcon, XIcon } from "@phosphor-icons/react";
 import { useDeferredValue, useState } from "react";
 import { Chip, ChipButton, type ChipTone } from "@/components/ui/Chip";
 import { CopyId } from "@/components/ui/CopyId";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { formatDateIST, formatINR } from "@/lib/format";
-import { INVOICE_STATUS_LABEL, type Invoice, type InvoiceStatus } from "@/lib/ledger";
+import { INVOICE_STATUS_LABEL, isOpen, type Invoice, type InvoiceStatus } from "@/lib/ledger";
 
 const STATUS_TONE: Record<InvoiceStatus, ChipTone> = {
   paid: "paid",
@@ -15,13 +15,14 @@ const STATUS_TONE: Record<InvoiceStatus, ChipTone> = {
   draft: "neutral",
   awaiting_approval: "pending",
   cancelled: "expired",
-  refunded: "expired",
+  part_paid: "pending",
+  disputed: "blocked",
 };
 
 type Filter = "all" | "open" | "overdue" | "paid" | "draft";
 const FILTERS: { id: Filter; label: string; match: (i: Invoice) => boolean }[] = [
   { id: "all", label: "Sab", match: () => true },
-  { id: "open", label: "Aana baaki", match: (i) => i.status === "sent" || i.status === "overdue" },
+  { id: "open", label: "Aana baaki", match: (i) => isOpen(i.status) },
   { id: "overdue", label: "Late", match: (i) => i.status === "overdue" },
   { id: "paid", label: "Paid", match: (i) => i.status === "paid" },
   { id: "draft", label: "Draft", match: (i) => i.status === "draft" || i.status === "awaiting_approval" },
@@ -52,9 +53,14 @@ function DueCell({ inv, today }: { inv: Invoice; today: string }) {
   return <span className="num text-ink-soft">{keyDate(inv.dueOn)}</span>;
 }
 
+function PartPaid({ inv }: { inv: Invoice }) {
+  if (!inv.paidInr || inv.paidInr >= inv.amountInr) return null;
+  return <span className="num block text-[11.5px] text-paid-ink">{formatINR(inv.paidInr)} mila</span>;
+}
+
 function matches(inv: Invoice, q: string): boolean {
   if (!q) return true;
-  const hay = `${inv.clientName} ${inv.description} ${inv.id} ${inv.jiraKey ?? ""} ${inv.amountInr}`.toLowerCase();
+  const hay = `${inv.clientName} ${inv.description} ${inv.id} ${inv.amountInr}`.toLowerCase();
   return q
     .toLowerCase()
     .replace(/[₹,]/g, "")
@@ -63,42 +69,26 @@ function matches(inv: Invoice, q: string): boolean {
     .every((word) => hay.includes(word));
 }
 
-function jiraHref(base: string | null, key: string): string | null {
-  return base ? `${base.replace(/\/+$/, "")}/browse/${encodeURIComponent(key)}` : null;
-}
-
-function Links({ inv, jiraBaseUrl }: { inv: Invoice; jiraBaseUrl: string | null }) {
-  const jira = inv.jiraKey ? jiraHref(jiraBaseUrl, inv.jiraKey) : null;
-  if (!inv.payUrl && !inv.jiraKey) return <span className="text-ink-faint-text">Nahi</span>;
-  const link = "inline-flex items-center gap-1 rounded text-[12.5px] font-semibold text-bahi-ink underline-offset-4 hover:underline";
+function Links({ inv }: { inv: Invoice }) {
+  if (!inv.payUrl) return <span className="text-ink-faint-text">Nahi</span>;
+  const paypal = inv.provider === "paypal";
+  const IconCmp = paypal ? PaypalLogoIcon : CurrencyInrIcon;
   return (
-    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      {inv.payUrl ? (
-        <a href={inv.payUrl} target="_blank" rel="noreferrer" className={link} aria-label={`PayPal sandbox invoice ${inv.id} (naye tab mein)`}>
-          <PaypalLogoIcon size={14} weight="duotone" aria-hidden />
-          PayPal
-          <ArrowSquareOutIcon size={12} aria-hidden />
-        </a>
-      ) : null}
-      {inv.jiraKey ? (
-        jira ? (
-          <a href={jira} target="_blank" rel="noreferrer" className={link} aria-label={`Jira task ${inv.jiraKey} (naye tab mein)`}>
-            <KanbanIcon size={14} weight="duotone" aria-hidden />
-            <span className="num">{inv.jiraKey}</span>
-            <ArrowSquareOutIcon size={12} aria-hidden />
-          </a>
-        ) : (
-          <span className="num inline-flex items-center gap-1 text-[12.5px] text-ink-soft">
-            <KanbanIcon size={14} weight="duotone" aria-hidden />
-            {inv.jiraKey}
-          </span>
-        )
-      ) : null}
-    </span>
+    <a
+      href={inv.payUrl}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-1 rounded text-[12.5px] font-semibold text-bahi-ink underline-offset-4 hover:underline"
+      aria-label={`${paypal ? "PayPal sandbox invoice" : "Razorpay payment link"} ${inv.id} (naye tab mein)`}
+    >
+      <IconCmp size={14} weight="duotone" aria-hidden />
+      {paypal ? "PayPal" : "Razorpay"}
+      <ArrowSquareOutIcon size={12} aria-hidden />
+    </a>
   );
 }
 
-export function LedgerTable({ invoices, today, jiraBaseUrl = null }: { invoices: Invoice[]; today: string; jiraBaseUrl?: string | null }) {
+export function LedgerTable({ invoices, today }: { invoices: Invoice[]; today: string }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const q = useDeferredValue(query.trim());
@@ -128,7 +118,7 @@ export function LedgerTable({ invoices, today, jiraBaseUrl = null }: { invoices:
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Client, kaam, invoice ya Jira"
+              placeholder="Client, kaam ya invoice"
               autoComplete="off"
               className="h-10 w-full rounded-bahi border border-rule bg-paper-raised pr-9 pl-9 text-sm text-ink placeholder:text-ink-faint-text focus-visible:border-ink-faint [&::-webkit-search-cancel-button]:hidden"
             />
@@ -196,6 +186,7 @@ export function LedgerTable({ invoices, today, jiraBaseUrl = null }: { invoices:
                     <TD className="max-w-[240px] text-ink-soft">{inv.description}</TD>
                     <TD className="text-right">
                       <span className="num text-[14px] font-semibold text-ink">{formatINR(inv.amountInr)}</span>
+                      <PartPaid inv={inv} />
                     </TD>
                     <TD>
                       <Chip tone={STATUS_TONE[inv.status]}>{INVOICE_STATUS_LABEL[inv.status]}</Chip>
@@ -211,7 +202,7 @@ export function LedgerTable({ invoices, today, jiraBaseUrl = null }: { invoices:
                       )}
                     </TD>
                     <TD className="pr-4 whitespace-nowrap">
-                      <Links inv={inv} jiraBaseUrl={jiraBaseUrl} />
+                      <Links inv={inv} />
                     </TD>
                   </TR>
                 ))}
@@ -233,14 +224,15 @@ export function LedgerTable({ invoices, today, jiraBaseUrl = null }: { invoices:
                 <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px]">
                   <Chip tone={STATUS_TONE[inv.status]}>{INVOICE_STATUS_LABEL[inv.status]}</Chip>
                   <DueCell inv={inv} today={today} />
+                  <PartPaid inv={inv} />
                   <span className="inline-flex items-center gap-0.5">
                     <span className="num text-[11.5px] text-ink-faint-text">{inv.id}</span>
                     <CopyId value={inv.id} />
                   </span>
                 </div>
-                {inv.payUrl || inv.jiraKey ? (
+                {inv.payUrl ? (
                   <div className="mt-2">
-                    <Links inv={inv} jiraBaseUrl={jiraBaseUrl} />
+                    <Links inv={inv} />
                   </div>
                 ) : null}
               </li>

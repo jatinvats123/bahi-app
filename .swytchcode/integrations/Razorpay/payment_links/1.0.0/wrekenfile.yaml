@@ -1,0 +1,188 @@
+VERSION: 2.0.2
+# Hand-written Swytchcode provider for the four Razorpay calls Bahi makes
+# (https://docs.swytchcode.com/guides/custom-providers/, https://razorpay.com/docs/api/).
+# Standard payment links only: there is no upi_link input on purpose. The secret is never here.
+DEFAULTS:
+  basic_token: Basic <RAZORPAY_API_KEY>
+  w_base_url: https://api.razorpay.com
+METHODS:
+  razorpay.payment_link.create:
+    SUMMARY: Create a standard payment link
+    DESC: Creates a standard Razorpay payment link. amount is in paise. reference_id must be unique (max 40 characters).
+    HTTP:
+      METHOD: POST
+      ENDPOINT: /v1/payment_links
+      HEADERS:
+        Content-Type: application/json
+        Authorization: basic_token
+      CONTENT_TYPE: application/json
+      ACCEPT: application/json
+      BODY:
+        TYPE: STRUCT(PaymentLinkCreate)
+    EXECUTION:
+      KIND: http
+      MODE: sync
+    INPUTS:
+      - body:
+          TYPE: STRUCT(PaymentLinkCreate)
+          REQUIRED: true
+          LOCATION: body
+    RETURNS:
+      - RETURNTYPE: OBJECT
+        RETURNVAR: payment_link
+        STATUS: 200
+    CANONICAL_ID: razorpay.payment_link.create
+  razorpay.payment_link.list:
+    SUMMARY: Find payment links by reference_id
+    DESC: Lists standard payment links, filtered by reference_id or payment_id.
+    HTTP:
+      METHOD: GET
+      ENDPOINT: /v1/payment_links
+      HEADERS:
+        Authorization: basic_token
+      ACCEPT: application/json
+    EXECUTION:
+      KIND: http
+      MODE: sync
+    INPUTS:
+      - reference_id:
+          TYPE: STRING
+          REQUIRED: false
+          LOCATION: query
+      - payment_id:
+          TYPE: STRING
+          REQUIRED: false
+          LOCATION: query
+    RETURNS:
+      - RETURNTYPE: OBJECT
+        RETURNVAR: payment_links
+        STATUS: 200
+    CANONICAL_ID: razorpay.payment_link.list
+  razorpay.payment_link.get:
+    SUMMARY: Fetch one payment link
+    DESC: Fetches a standard payment link by its plink_ id.
+    HTTP:
+      METHOD: GET
+      ENDPOINT: /v1/payment_links/{payment_link_id}
+      HEADERS:
+        Authorization: basic_token
+      ACCEPT: application/json
+    EXECUTION:
+      KIND: http
+      MODE: sync
+    INPUTS:
+      - payment_link_id:
+          TYPE: STRING
+          REQUIRED: true
+          LOCATION: path
+    RETURNS:
+      - RETURNTYPE: OBJECT
+        RETURNVAR: payment_link
+        STATUS: 200
+    CANONICAL_ID: razorpay.payment_link.get
+  razorpay.payment_link.cancel:
+    SUMMARY: Cancel a payment link
+    DESC: Cancels an unpaid standard payment link.
+    HTTP:
+      METHOD: POST
+      ENDPOINT: /v1/payment_links/{payment_link_id}/cancel
+      HEADERS:
+        Authorization: basic_token
+      ACCEPT: application/json
+    EXECUTION:
+      KIND: http
+      MODE: sync
+    INPUTS:
+      - payment_link_id:
+          TYPE: STRING
+          REQUIRED: true
+          LOCATION: path
+    RETURNS:
+      - RETURNTYPE: OBJECT
+        RETURNVAR: payment_link
+        STATUS: 200
+    CANONICAL_ID: razorpay.payment_link.cancel
+  razorpay.payment.refund:
+    SUMMARY: Refund a captured payment
+    DESC: Refunds a captured payment. amount is in paise and always required by Bahi (no implicit full refund).
+    HTTP:
+      METHOD: POST
+      ENDPOINT: /v1/payments/{payment_id}/refund
+      HEADERS:
+        Content-Type: application/json
+        Authorization: basic_token
+      CONTENT_TYPE: application/json
+      ACCEPT: application/json
+      BODY:
+        TYPE: STRUCT(RefundCreate)
+    EXECUTION:
+      KIND: http
+      MODE: sync
+    INPUTS:
+      - payment_id:
+          TYPE: STRING
+          REQUIRED: true
+          LOCATION: path
+      - body:
+          TYPE: STRUCT(RefundCreate)
+          REQUIRED: true
+          LOCATION: body
+    RETURNS:
+      - RETURNTYPE: OBJECT
+        RETURNVAR: refund
+        STATUS: 200
+    CANONICAL_ID: razorpay.payment.refund
+STRUCTS:
+  PaymentLinkCreate:
+    - name: amount
+      type: INT
+      REQUIRED: true
+    - name: currency
+      type: STRING
+      REQUIRED: true
+    - name: reference_id
+      type: STRING
+      REQUIRED: true
+    - name: description
+      type: STRING
+      REQUIRED: false
+    - name: accept_partial
+      type: BOOL
+      REQUIRED: false
+    - name: first_min_partial_amount
+      type: INT
+      REQUIRED: false
+    - name: expire_by
+      type: INT
+      REQUIRED: false
+    - name: customer
+      type: OBJECT
+      REQUIRED: false
+    - name: notify
+      type: OBJECT
+      REQUIRED: false
+    - name: reminder_enable
+      type: BOOL
+      REQUIRED: false
+    - name: notes
+      type: OBJECT
+      REQUIRED: false
+    - name: callback_url
+      type: STRING
+      REQUIRED: false
+    - name: callback_method
+      type: STRING
+      REQUIRED: false
+  RefundCreate:
+    - name: amount
+      type: INT
+      REQUIRED: true
+    - name: speed
+      type: STRING
+      REQUIRED: false
+    - name: receipt
+      type: STRING
+      REQUIRED: false
+    - name: notes
+      type: OBJECT
+      REQUIRED: false

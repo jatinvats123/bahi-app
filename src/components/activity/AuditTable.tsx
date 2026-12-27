@@ -60,7 +60,7 @@ export function AuditTable({ rows, filters, note, swytchcodeAvailable }: { rows:
   const shown = rows.filter((r) => (filters.integration === "all" || r.integration === filters.integration) && (filters.decision === "all" || r.decision === filters.decision));
   const blockedNoNetwork = rows.filter((r) => r.decision === "blocked" && r.noNetwork).length;
   const held = rows.filter((r) => r.decision === "approval").length;
-  const integrations: (Integration | "all")[] = ["all", "paypal", "gmail", "slack", "notion", "jira"];
+  const integrations: (Integration | "all")[] = ["all", "razorpay", "paypal", "gmail", "slack", "notion"];
   const decisions: (AuditDecision | "all")[] = ["all", "allowed", "approval", "blocked", "failed"];
 
   return (

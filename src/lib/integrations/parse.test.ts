@@ -2,7 +2,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildRfc822, decodeBase64Url, emailAddress, GmailLabelsRawSchema, GmailListRawSchema, GmailMessageRawSchema, GmailSentRawSchema, toEmailMessage, toSummaries, unreadQuery } from "./gmail/parse";
-import { deliveryIssueFields, invoiceLabel, JiraCreatedRawSchema, JiraProjectRawSchema, JiraSearchRawSchema, toJiraIssue } from "./jira/parse";
 import { paypalToInr, toPaypalMoney } from "./money";
 import { DatabaseRawSchema, DataSourceRawSchema, LEDGER_PROPERTIES, PageRawSchema, QueryRawSchema, schemaPatch, toLedgerRow, toNotionProperties } from "./notion/parse";
 import {
@@ -16,7 +15,7 @@ import {
   toRefund,
 } from "./paypal/parse";
 import { slackError, SlackChannelsRawSchema, SlackEnvelopeSchema, SlackPostRawSchema } from "./slack/parse";
-import { EmailMessageSchema, JiraIssueSchema, LedgerRowSchema, PaypalInvoiceSchema } from "./types";
+import { EmailMessageSchema, LedgerRowSchema, NOTION_STATUS, PaypalInvoiceSchema } from "./types";
 
 /**
  * Every file under fixtures/recorded/<integration>/ is parsed by the same code the
@@ -51,13 +50,10 @@ const PARSERS: Record<string, (data: unknown) => unknown> = {
   "notion.data_source.get": (d) => DataSourceRawSchema.parse(d),
   "notion.data_source.update": (d) => DataSourceRawSchema.parse(d),
   "notion.databas.get": (d) => DatabaseRawSchema.parse(d),
-  "jira.api.project.get2": (d) => JiraProjectRawSchema.parse(d),
-  "jira.api.issue.create": (d) => JiraCreatedRawSchema.parse(d),
-  "jira.api.jql.create": (d) => JiraSearchRawSchema.parse(d).issues.map((i) => JiraIssueSchema.parse(toJiraIssue(i, "https://x.atlassian.net"))),
 };
 
 const root = path.join(process.cwd(), "fixtures", "recorded");
-const files = ["paypal", "gmail", "slack", "notion", "jira"].flatMap((dir) =>
+const files = ["paypal", "gmail", "slack", "notion"].flatMap((dir) =>
   readdirSync(path.join(root, dir))
     .filter((f) => f.endsWith(".json"))
     .map((f) => ({ dir, file: f, tool: f.replace(/\.json$/, "").replace(/\.sample$/, "").replace(/\.(2|not_in_channel)(\.sample)?$/, "").replace(/\.sample$/, "") })),
@@ -66,7 +62,7 @@ const load = (dir: string, file: string) => (JSON.parse(readFileSync(path.join(r
 
 describe("recorded responses parse into domain types", () => {
   it("found recorded files for all five integrations", () => {
-    expect(new Set(files.map((f) => f.dir))).toEqual(new Set(["paypal", "gmail", "slack", "notion", "jira"]));
+    expect(new Set(files.map((f) => f.dir))).toEqual(new Set(["paypal", "gmail", "slack", "notion"]));
   });
 
   for (const f of files) {
@@ -128,11 +124,11 @@ describe("Slack", () => {
 describe("Notion ledger", () => {
   it("maps a page to a ledger row", () => {
     const [row] = QueryRawSchema.parse(load("notion", "notion.query.create.sample.json")).results.map(toLedgerRow);
-    expect(row).toMatchObject({ client: "Sharma Traders", amountInr: 15000, status: "Sent", issued: "2026-09-25", due: "2026-10-10", lastReminder: null, jiraKey: null, intentKey: "intent_abc123" });
+    expect(row).toMatchObject({ client: "Sharma Traders", amountInr: 15000, status: "Sent", issued: "2026-09-25", due: "2026-10-10", lastReminder: null, intentKey: "intent_abc123" });
   });
 
   it("round-trips properties", () => {
-    const props = toNotionProperties({ client: "Verma Sweets", amountInr: 80000, status: "Awaiting approval", due: "2026-10-01", jiraKey: null });
+    const props = toNotionProperties({ client: "Verma Sweets", amountInr: 80000, status: "Awaiting approval", due: "2026-10-01" });
     const page = PageRawSchema.parse({
       id: "p",
       properties: {
@@ -159,19 +155,10 @@ describe("Notion ledger", () => {
     const properties = Object.fromEntries(
       Object.entries(LEDGER_PROPERTIES).map(([name, type]) => [
         name,
-        { name, type, ...(name === "Status" ? { select: { options: ["Draft", "Awaiting approval", "Sent", "Paid", "Overdue", "Cancelled", "Refunded"].map((n) => ({ name: n })) } } : {}) },
+        { name, type, ...(name === "Status" ? { select: { options: NOTION_STATUS.map((n) => ({ name: n })) } } : {}) },
       ]),
     );
     expect(schemaPatch(DataSourceRawSchema.parse({ id: "ds", properties }), true)).toBeNull();
-  });
-});
-
-describe("Jira", () => {
-  it("labels delivery tasks by invoice so they can be found again", () => {
-    expect(invoiceLabel("INV2-AB12 CD34")).toBe("bahi-inv-INV2-AB12-CD34");
-    const f = deliveryIssueFields({ invoiceId: "INV-1", clientName: "Gupta Electronics", description: "Catalogue shoot", amountInr: 24000 }, "BAHI");
-    expect(f).toMatchObject({ project: { key: "BAHI" }, issuetype: { name: "Task" }, labels: ["bahi", "bahi-inv-INV-1"] });
-    expect(JSON.stringify(f.description)).toContain("₹24,000");
   });
 });
 

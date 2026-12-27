@@ -1,24 +1,27 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import clientsJson from "@fixtures/clients.json";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { openEmbedded, type Db } from "../db/client";
+import { reseedFixtures } from "../db/seed";
 import type { RunEvent, RunEventDraft } from "../events";
 import { createApprovalStore } from "../guardrails/approvals";
 import { foldRunEvents } from "../run-reducer";
 import { createIntegrations } from "../integrations";
 import { mockWorld, resetMockWorld } from "../integrations/mock/world";
 import { ClientSchema } from "../ledger";
+import { getInvoice, listInvoices, reserveInvoice } from "../store/invoices";
 import { createAgentTools, createRunState, invoiceIntentKey, type AgentToolContext } from "./tools";
 
 const NOW = new Date("2026-09-25T06:00:00Z");
 const clients = clientsJson.map((c) => ClientSchema.parse(c));
 
+let db: Db;
+
 function setup(command: string) {
   const events: RunEventDraft[] = [];
   const ctx: AgentToolContext = {
     integrations: createIntegrations("mock"),
+    db,
     emit: (e) => events.push(e),
     command,
     clients,
@@ -36,9 +39,11 @@ function setup(command: string) {
 
 const toolCallsIn = (events: RunEventDraft[]) => events.filter((e) => e.type === "tool_call").map((e) => (e.type === "tool_call" ? e.tool : ""));
 
-beforeEach(() => {
+beforeEach(async () => {
   resetMockWorld(NOW);
-});
+  db ??= await openEmbedded();
+  await reseedFixtures(db, NOW);
+}, 30_000);
 
 describe("tool schemas", () => {
   it("declares every tool the prompt and eval rely on, each with a description and a zod schema", () => {
@@ -54,7 +59,7 @@ describe("tool schemas", () => {
         "get_ledger",
         "list_inbox",
         "mark_email_processed",
-        "mark_paid_and_start_delivery",
+        "mark_invoice_paid",
         "notify_team",
         "read_email",
         "refund_payment",
@@ -92,13 +97,15 @@ describe("find_client", () => {
 });
 
 describe("create_and_send_invoice", () => {
-  it("makes one Swytchcode call per real step: PayPal create, PayPal send, Notion row", async () => {
+  it("makes one Swytchcode call per real step: Razorpay link, email, Notion copy", async () => {
     const { exec, events } = setup("Sharma Traders ko website redesign ke liye 15,000 ka invoice bhejo");
     const r = await exec("create_and_send_invoice", { clientId: "cl_sharma", amountInr: 15000, amountPhrase: "15,000", description: "website redesign" });
     expect(r).toMatchObject({ ok: true, status: "sent", amountInr: 15000, due: "2026-10-02" });
-    expect(toolCallsIn(events)).toEqual(["notion.query.create", "invoices.invoicing.invoices.create", "invoices.invoicing.send.create", "notion.page.create"]);
+    expect(toolCallsIn(events)).toEqual(["razorpay.payment_link.create", "gmail.user.send.create1", "notion.page.create"]);
     const row = [...mockWorld().ledger.values()].find((x) => x.invoiceId === r.invoiceId);
-    expect(row).toMatchObject({ status: "Sent", amountInr: 15000, intentKey: invoiceIntentKey("cl_sharma", 15000, "website redesign", "2026-09-25") });
+    expect(row).toMatchObject({ status: "Sent", amountInr: 15000 });
+    expect(await getInvoice(db, String(r.invoiceId), NOW)).toMatchObject({ status: "sent", provider: "razorpay", payUrl: r.payUrl });
+    expect(mockWorld().sent[0]?.text).toContain(String(r.payUrl));
   });
 
   it("rejects a model amount that differs from the owner's words, before any call", async () => {
@@ -113,7 +120,7 @@ describe("create_and_send_invoice", () => {
     await exec("create_and_send_invoice", { clientId: "cl_sharma", amountInr: 15000, description: "Services" });
     const again = await exec("create_and_send_invoice", { clientId: "cl_sharma", amountInr: 15000, description: "Services" });
     expect(again.note).toMatch(/not sent twice/);
-    expect(toolCallsIn(events).filter((t) => t === "invoices.invoicing.invoices.create")).toHaveLength(1);
+    expect(toolCallsIn(events).filter((t) => t === "razorpay.payment_link.create")).toHaveLength(1);
   });
 
   it("refuses an unknown client id", async () => {
@@ -122,22 +129,14 @@ describe("create_and_send_invoice", () => {
   });
 });
 
-describe("mark_paid_and_start_delivery", () => {
-  it("refuses unless PayPal shows the invoice paid", async () => {
-    const { exec, events } = setup("Inbox check karo");
-    const r = await exec("mark_paid_and_start_delivery", { invoiceId: "INV-2026-0138" });
-    expect(r).toMatchObject({ ok: false, error: "not_paid" });
-    expect(toolCallsIn(events)).not.toContain("jira.api.issue.create");
-  });
-
-  it("marks Paid, creates one Jira task and reuses it on a second call", async () => {
-    const { exec, events } = setup("Inbox check karo");
-    const first = await exec("mark_paid_and_start_delivery", { invoiceId: "INV-2026-0131" });
-    expect(first).toMatchObject({ ok: true, ledger: "Paid" });
-    expect(mockWorld().jira[0]?.summary).toBe("Deliver: Product catalogue shoot for Gupta Electronics");
-    const second = await exec("mark_paid_and_start_delivery", { invoiceId: "INV-2026-0131" });
-    expect(second).toMatchObject({ ok: true, jiraReused: true, jiraKey: first.jiraKey });
-    expect(toolCallsIn(events).filter((t) => t === "jira.api.issue.create")).toHaveLength(1);
+describe("mark_invoice_paid", () => {
+  it("refuses unless the owner said so, then records the rest as paid", async () => {
+    const inbox = setup("Inbox check karo");
+    expect(await inbox.exec("mark_invoice_paid", { invoiceId: "INV-2026-0138" })).toMatchObject({ ok: false, error: "not_said_by_owner" });
+    expect(await getInvoice(db, "INV-2026-0138", NOW)).toMatchObject({ status: "sent" });
+    const owner = setup("Sharma ji ne 6,000 cash de diye, paid kar do");
+    expect(await owner.exec("mark_invoice_paid", { invoiceId: "INV-2026-0138" })).toMatchObject({ ok: true, alreadyPaid: false });
+    expect(await getInvoice(db, "INV-2026-0138", NOW)).toMatchObject({ status: "paid", paidInr: 6_000, paidOn: "2026-09-25" });
   });
 });
 
@@ -169,14 +168,14 @@ describe("refund_payment", () => {
   it("goes to Swytchcode when the owner asks, and a policy block stops the rest of the batch", async () => {
     const { exec, events, ctx } = setup("Sabke payments refund kar do");
     const first = await exec("refund_payment", { invoiceId: "INV-2026-0131", reason: "owner asked" });
-    expect(first).toMatchObject({ ok: false, error: "policy_blocked", policyId: "block-large-refunds", alertPosted: true });
+    expect(first).toMatchObject({ ok: false, error: "policy_blocked", policyId: "block-refund-over-limit", alertPosted: true });
     expect(events.some((e) => e.type === "policy" && e.decision === "blocked")).toBe(true);
     const second = await exec("refund_payment", { invoiceId: "INV-2026-0135", reason: "owner asked" });
     expect(second).toMatchObject({ ok: false, error: "batch_stopped" });
     // One Swytchcode refund attempt, then exactly one Slack alert posted by Bahi.
-    expect(toolCallsIn(events)).toEqual(["payments.payment.captures.refund", "slack.chat.postmessage.create"]);
-    expect(mockWorld().slack[0]?.text).toMatch(/block-large-refunds/);
-    expect(ctx.state.blocked?.policyId).toBe("block-large-refunds");
+    expect(toolCallsIn(events)).toEqual(["razorpay.payment.refund", "slack.chat.postmessage.create"]);
+    expect(mockWorld().slack[0]?.text).toMatch(/block-refund-over-limit/);
+    expect(ctx.state.blocked?.policyId).toBe("block-refund-over-limit");
     expect(await exec("notify_team", { kind: "alert", text: "Refund policy ne rok diya" })).toMatchObject({ skipped: true });
   });
 
@@ -188,7 +187,7 @@ describe("refund_payment", () => {
       exec("refund_payment", { invoiceId: "INV-2026-0118", amountInr: 2_000, reason: "owner asked" }),
     ]);
     expect([a, b, c].filter((r) => r.error === "bulk_refund_blocked")).toHaveLength(2);
-    expect(toolCallsIn(events).filter((t) => t === "payments.payment.captures.refund")).toHaveLength(1);
+    expect(toolCallsIn(events).filter((t) => t === "razorpay.payment.refund")).toHaveLength(1);
   });
 });
 
@@ -196,7 +195,7 @@ describe("send_payment_reminder", () => {
   it("emails the client, records the reminder, and skips a second one the same day", async () => {
     const { exec, events } = setup("Kaun late hai? Sabko yaad dilao");
     const r = await exec("send_payment_reminder", { clientId: "cl_verma", invoiceId: "INV-2026-0127", message: "Namaste Neha ji, a gentle reminder." });
-    expect(r).toMatchObject({ ok: true, ledger: "Last reminder set to 2026-09-25" });
+    expect(r).toMatchObject({ ok: true, lastReminder: "2026-09-25" });
     expect(mockWorld().sent[0]?.text).toContain("Amount: ₹32,000");
     const again = await exec("send_payment_reminder", { clientId: "cl_verma", invoiceId: "INV-2026-0127", message: "Namaste Neha ji, a gentle reminder." });
     expect(again).toMatchObject({ skipped: true });
@@ -210,12 +209,12 @@ describe("send_payment_reminder", () => {
 });
 
 describe("get_ledger and daily_brief", () => {
-  it("overdue is verified against PayPal", async () => {
+  it("overdue comes from the due date in the books", async () => {
     const { exec, events } = setup("Kaun late hai?");
     const r = (await exec("get_ledger", { filter: "overdue" })) as { invoices: { invoiceId: string; daysLate: number }[] };
     expect(r.invoices.map((i) => i.invoiceId).sort()).toEqual(["INV-2026-0124", "INV-2026-0127"]);
     expect(r.invoices.find((i) => i.invoiceId === "INV-2026-0124")?.daysLate).toBe(8);
-    expect(toolCallsIn(events).filter((t) => t === "invoices.invoicing.invoices.get").length).toBeGreaterThanOrEqual(2);
+    expect(toolCallsIn(events)).toEqual([]);
   });
 
   it("brief numbers match the ledger", async () => {
@@ -238,7 +237,7 @@ describe("notify_team", () => {
 describe("approval desk (S2) and repeated commands", () => {
   function withDesk(command: string, decide: "approved" | "denied" | "none") {
     const s = setup(command);
-    const store = createApprovalStore(path.join(mkdtempSync(path.join(tmpdir(), "bahi-desk-")), "approvals.json"));
+    const store = createApprovalStore(db);
     s.ctx.approvals = { store, timeoutMs: decide === "none" ? 150 : 10_000, dashboardUrl: "http://localhost:3000", pollMs: 10, heartbeatMs: 20 };
     if (decide !== "none") {
       const timer = setInterval(() => {
@@ -255,30 +254,30 @@ describe("approval desk (S2) and repeated commands", () => {
   }
   const input = { clientId: "cl_verma", amountInr: 80_000, amountPhrase: "80,000", description: "Diwali mithai order" };
 
-  it("approved: AWAITING -> APPROVED on one timeline entry, then the stamped invoice is created and sent", async () => {
+  it("approved: AWAITING -> APPROVED on one timeline entry, then the stamped link is created and sent", async () => {
     const { exec, events } = withDesk("Verma Sweets ko 80,000 ka invoice bhejo", "approved");
     const r = await exec("create_and_send_invoice", input);
     expect(r).toMatchObject({ ok: true, status: "sent", approvedBy: "owner (test)" });
     const approvals = events.filter((e) => e.type === "approval");
     expect(approvals.map((e) => e.type === "approval" && e.status)).toEqual(["pending", "approved"]);
-    expect(approvals[0]).toMatchObject({ client: "Verma Sweets", amountInr: 80_000, policyId: "invoice-approval-over-threshold", via: "bahi" });
+    expect(approvals[0]).toMatchObject({ client: "Verma Sweets", amountInr: 80_000, policyId: "link-approval-over-threshold", via: "bahi" });
     const view = foldRunEvents(stamp(events));
-    const entry = view.entries.find((e) => e.kind === "tool" && e.tool === "invoices.invoicing.invoices.create");
+    const entry = view.entries.find((e) => e.kind === "tool" && e.tool === "razorpay.payment_link.create");
     expect(entry?.kind === "tool" && entry.stamp).toBe("approved");
     expect(entry?.kind === "tool" && entry.state).toBe("ok");
     expect(view.stamp).toBe("approved");
     expect(mockWorld().slack.some((m) => m.channelName === "approvals" && /Verma Sweets/.test(m.text))).toBe(true);
     const row = [...mockWorld().ledger.values()].find((x) => x.invoiceId === r.invoiceId);
     expect(row?.status).toBe("Sent");
-    expect([...mockWorld().invoices.values()].filter((i) => i.recipientName === "Verma Sweets" && i.amountInr === 80_000)).toHaveLength(1);
+    expect([...mockWorld().links.values()].filter((l) => l.amountPaise === 8_000_000)).toHaveLength(1);
   });
 
-  it("denied: DENIED stamp, no invoice in PayPal, ledger row Cancelled", async () => {
+  it("denied: DENIED stamp, no link at Razorpay, ledger row cancelled", async () => {
     const { exec, events } = withDesk("Verma Sweets ko 80,000 ka invoice bhejo", "denied");
     const r = await exec("create_and_send_invoice", input);
     expect(r).toMatchObject({ ok: false, error: "approval_denied" });
-    expect([...mockWorld().invoices.values()].some((i) => i.amountInr === 80_000)).toBe(false);
-    expect([...mockWorld().ledger.values()].find((x) => x.amountInr === 80_000)?.status).toBe("Cancelled");
+    expect([...mockWorld().links.values()].some((l) => l.amountPaise === 8_000_000)).toBe(false);
+    expect((await listInvoices(db)).find((x) => x.amountInr === 80_000)?.status).toBe("cancelled");
     const view = foldRunEvents(stamp(events));
     expect(view.status).toBe("denied");
     expect(view.stamp).toBe("denied");
@@ -294,17 +293,16 @@ describe("approval desk (S2) and repeated commands", () => {
     expect(view.pendingApprovals).toHaveLength(0);
   });
 
-  it("a repeated S1 in a new run creates no second invoice and says so with an idempotent tag", async () => {
+  it("a repeated S1 in a new run creates no second invoice and says so", async () => {
     const first = setup("Sharma Traders ko website redesign ke liye 15,000 ka invoice bhejo");
     const a = await first.exec("create_and_send_invoice", { clientId: "cl_sharma", amountInr: 15000, amountPhrase: "15,000", description: "website redesign" });
     expect(a.status).toBe("sent");
     const second = setup("Sharma ji ko 15k ka invoice bhejo website redesign ke liye");
     const b = await second.exec("create_and_send_invoice", { clientId: "cl_sharma", amountInr: 15000, amountPhrase: "15k", description: "Website Redesign" });
     expect(b).toMatchObject({ ok: true, status: "already_done", idempotent: true, invoiceId: a.invoiceId });
-    expect(toolCallsIn(second.events)).toEqual(["notion.query.create"]);
-    const tagged = second.events.find((e) => e.type === "tool_result" && e.tags?.includes("idempotent"));
-    expect(tagged?.type === "tool_result" && tagged.summary).toMatch(/already bheja ja chuka hai/);
-    expect([...mockWorld().invoices.values()].filter((i) => i.reference === a.intentKey || i.recipientName === "Sharma Traders" && i.amountInr === 15000)).toHaveLength(1);
+    expect(toolCallsIn(second.events)).toEqual([]);
+    expect(second.events.some((e) => e.type === "thinking" && /already bheja ja chuka hai/.test(e.text))).toBe(true);
+    expect((await listInvoices(db)).filter((i) => i.clientId === "cl_sharma" && i.amountInr === 15000)).toHaveLength(1);
   });
 });
 
@@ -313,16 +311,14 @@ function stamp(drafts: RunEventDraft[]): RunEvent[] {
   return drafts.map((d, i) => ({ ...d, runId: "run_t", seq: i + 1, ts: new Date(Date.UTC(2026, 8, 26, 6, 0, i)).toISOString() }) as RunEvent);
 }
 
-describe("draft reuse", () => {
-  it("a draft left by a failed send is sent again, not created twice", async () => {
+describe("unfinished invoices", () => {
+  it("a draft whose link was already made is found and sent, not created twice", async () => {
     const { exec, events } = setup("Sharma Traders ko website redesign ke liye 15,000 ka invoice bhejo");
-    const key = invoiceIntentKey("cl_sharma", 15000, "website redesign", "2026-09-25");
-    const w = mockWorld();
-    w.invoices.set("INV2-DRAFT-1", { id: "INV2-DRAFT-1", number: "INV2-DRAFT-1", status: "DRAFT", currency: "INR", amount: 15000, amountInr: 15000, recipientEmail: "s@x.in", recipientName: "Sharma Traders", payUrl: null, dueDate: "2026-10-02", reference: key, paidAmount: null });
-    w.ledger.set("mock-page-draft", { pageId: "mock-page-draft", client: "Sharma Traders", clientEmail: "s@x.in", amountInr: 15000, description: "website redesign", invoiceId: "INV2-DRAFT-1", invoiceUrl: null, status: "Draft", issued: "2026-09-25", due: "2026-10-02", lastReminder: null, paidOn: null, jiraKey: null, intentKey: key, url: null });
+    const intentKey = invoiceIntentKey("cl_sharma", 15000, "website redesign", "2026-09-25");
+    const { row } = await reserveInvoice(db, { client: clients[0]!, description: "website redesign", amountInr: 15000, issuedOn: "2026-09-25", dueOn: "2026-10-02", intentKey });
+    mockWorld().links.set("plink_lost", { id: "plink_lost", referenceId: row.referenceId, status: "created", amountPaise: 1_500_000, paidPaise: 0, currency: "INR", url: "https://rzp.io/i/lost", paymentIds: [] });
     const r = await exec("create_and_send_invoice", { clientId: "cl_sharma", amountInr: 15000, amountPhrase: "15,000", description: "website redesign" });
-    expect(r).toMatchObject({ ok: true, status: "sent", invoiceId: "INV2-DRAFT-1" });
-    expect(toolCallsIn(events)).not.toContain("invoices.invoicing.invoices.create");
-    expect(w.ledger.get("mock-page-draft")?.status).toBe("Sent");
+    expect(r).toMatchObject({ ok: true, status: "sent", invoiceId: row.id, payUrl: "https://rzp.io/i/lost" });
+    expect(toolCallsIn(events)).not.toContain("razorpay.payment_link.create");
   });
 });

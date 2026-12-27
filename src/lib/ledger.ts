@@ -1,9 +1,12 @@
 import { z } from "zod";
 import { istDateKey } from "./format";
 
-/** Ledger domain types. Notion is the source of truth from phase 2; fixtures mirror its shape. */
+/**
+ * Ledger domain types as the pages and the agent see them. The books live in Postgres
+ * (src/lib/db); "overdue" is worked out from dueOn when a row is read, never stored.
+ */
 
-export const INVOICE_STATUSES = ["draft", "awaiting_approval", "sent", "overdue", "paid", "cancelled", "refunded"] as const;
+export const INVOICE_STATUSES = ["draft", "awaiting_approval", "sent", "part_paid", "overdue", "paid", "disputed", "cancelled"] as const;
 export const InvoiceStatusSchema = z.enum(INVOICE_STATUSES);
 export type InvoiceStatus = z.infer<typeof InvoiceStatusSchema>;
 
@@ -13,11 +16,15 @@ export const ClientSchema = z.object({
   contact: z.string(),
   /** Contact email: where Gmail reminders go (demo: Gmail plus-aliases). */
   email: z.email(),
+  /** WhatsApp number with country code, "+919812345678". Without it reminders go by email. */
+  phone: z.string().regex(/^\+[1-9]\d{7,14}$/).optional(),
   city: z.string(),
   /** How the owner says the name, e.g. "Sharma ji". Used to resolve spoken commands. */
   aliases: z.array(z.string()).default([]),
   /** PayPal sandbox personal (payer) account that receives the invoice. Falls back to `email`. */
   paypalEmail: z.email().optional(),
+  /** INR clients pay through Razorpay, every other currency through PayPal. */
+  currency: z.enum(["INR", "USD"]).default("INR"),
 });
 export type Client = z.infer<typeof ClientSchema>;
 
@@ -30,16 +37,19 @@ export const InvoiceSchema = z.object({
   clientEmail: z.email(),
   description: z.string(),
   amountInr: z.number().nonnegative(),
+  /** Rupees received so far (part payments included). */
+  paidInr: z.number().nonnegative().default(0),
   status: InvoiceStatusSchema,
   /** IST calendar dates, "2026-09-26". */
   issuedOn: DateKey,
   dueOn: DateKey,
   paidOn: DateKey.nullable(),
   lastReminderOn: DateKey.nullable(),
-  /** Payer link to the PayPal (sandbox) invoice, when known. */
+  /** Payer link (Razorpay payment link or PayPal sandbox invoice), when known. */
   payUrl: z.string().nullable().optional(),
-  /** Jira delivery task key, once the delivery started. */
-  jiraKey: z.string().nullable().optional(),
+  provider: z.enum(["razorpay", "paypal"]).default("razorpay"),
+  /** The provider's own id: plink_... or INV2-... */
+  providerId: z.string().nullable().default(null),
 });
 export type Invoice = z.infer<typeof InvoiceSchema>;
 
@@ -47,11 +57,17 @@ export const INVOICE_STATUS_LABEL: Record<InvoiceStatus, string> = {
   draft: "Draft",
   awaiting_approval: "Approval baaki",
   sent: "Sent",
+  part_paid: "Aadha mila",
   overdue: "Late",
   paid: "Paid",
+  disputed: "Disputed",
   cancelled: "Cancelled",
-  refunded: "Refunded",
 };
+
+/** Money still expected on this invoice. */
+export function isOpen(status: InvoiceStatus): boolean {
+  return status === "sent" || status === "part_paid" || status === "overdue";
+}
 
 export interface Hisaab {
   toReceive: number;
@@ -67,12 +83,13 @@ export function summarizeHisaab(invoices: readonly Invoice[], now: Date = new Da
   const today = istDateKey(now);
   const out: Hisaab = { toReceive: 0, toReceiveCount: 0, overdue: 0, overdueCount: 0, receivedToday: 0, receivedTodayCount: 0 };
   for (const inv of invoices) {
-    if (inv.status === "sent" || inv.status === "overdue") {
-      out.toReceive += inv.amountInr;
+    const due = inv.amountInr - inv.paidInr;
+    if (isOpen(inv.status)) {
+      out.toReceive += due;
       out.toReceiveCount++;
     }
     if (inv.status === "overdue") {
-      out.overdue += inv.amountInr;
+      out.overdue += due;
       out.overdueCount++;
     }
     if (inv.status === "paid" && inv.paidOn === today) {

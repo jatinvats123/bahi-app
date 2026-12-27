@@ -4,11 +4,9 @@ import { z } from "zod";
  * Normalizes every way a Swytchcode execution can fail into one ExecError shape.
  * Pure module (no server-only) so tests can import it directly.
  *
- * Verified against swytchcode CLI 2.23.5 (see fixtures/recorded/cli/). The documented
- * exit codes (0 ok, 1 failed, 2 invalid, 3 auth, 4 policy, 5 not found) do NOT match
- * reality: an unknown tool exits 2, a network failure exits 4, a policy block exits 6
- * and an approval hold exits 7. So we classify by the CLI's classified JSON
- * `category` first, then by message text, and only then by exit code.
+ * Exit codes (swytchcode 2.28.5): 0 done, 1 invalid input, 2 unknown tool, 3 auth, 4 network or
+ * timeout, 6 blocked by a policy, 7 waiting for approval. The CLI's JSON `category` is more
+ * exact than the code for the rest, so it is read first; 7 always means waiting.
  */
 
 export const EXEC_ERROR_KINDS = [
@@ -76,26 +74,49 @@ export function parseClassifiedError(stderr: string): ClassifiedError | null {
   return found;
 }
 
-/** Documented exit codes plus the ones observed in 2.23.5. */
+/** How a Swytchcode call ended, straight from the CLI's exit code. "waiting" (7) is not a failure. */
+export type ExecStatus = "done" | "auth" | "blocked" | "waiting" | "failed";
+
+export function statusFromExitCode(code: number | null | undefined): ExecStatus {
+  switch (code) {
+    case 0:
+      return "done";
+    case 3:
+      return "auth";
+    case 6:
+      return "blocked";
+    case 7:
+      return "waiting";
+    default:
+      return "failed";
+  }
+}
+
+/** Exit codes documented for 2.28 (docs.swytchcode.com/cli/exec) and confirmed with the real CLI. */
 export function kindFromExitCode(code: number | null | undefined): ExecErrorKind {
   switch (code) {
-    case 2:
+    case 1:
       return "validation";
+    case 2:
+      return "not_found";
     case 3:
       return "auth";
     case 4:
-      return "policy_blocked";
-    case 5:
-      return "not_found";
+      return "network";
     case 6:
       return "policy_blocked";
     case 7:
       return "approval_required";
-    case 1:
-      return "provider";
     default:
       return "unknown";
   }
+}
+
+/** The status of a normalized error. An approval hold keeps its own status. */
+export function statusFromError(e: Pick<ExecError, "kind">): ExecStatus {
+  if (e.kind === "approval_required") return "waiting";
+  if (e.kind === "policy_blocked" || e.kind === "approval_denied") return "blocked";
+  return e.kind === "auth" ? "auth" : "failed";
 }
 
 const CATEGORY_KIND: Record<string, ExecErrorKind> = {
@@ -179,12 +200,12 @@ export function classifyCliFailure(f: CliFailure): ExecError {
 
   // Approval hold: plain text, no JSON (exit 7 in 2.23.5).
   const approval = APPROVAL_RE.exec(text);
-  if (approval || /error=approval pending/.test(text)) {
+  if (f.exitCode === 7 || approval || /error=approval pending/.test(text)) {
     return {
       kind: "approval_required",
       approvalVia: "swytchcode",
       message: "Held for human approval in Slack",
-      policyId: approval?.[2],
+      policyId: approval?.[2] ?? POLICY_RE.exec(text)?.[1],
       approvalRequestId: approval?.[3],
       exitCode: f.exitCode,
       retryable: false,
@@ -196,7 +217,7 @@ export function classifyCliFailure(f: CliFailure): ExecError {
   // REQUIRES_APPROVAL on a plan without approvals: the command is not run (observed 26 Sep 2026, exit 6).
   if (APPROVAL_REFUSED_RE.test(text)) {
     return applyTextHints(
-      { kind: "policy_blocked", message: "Swytchcode could not create the approval request (approvals are not on this Swytchcode plan). The command was not run. Set APPROVAL_MODE=gate and run npm run policies:sync.", exitCode: f.exitCode, category: "approval_unavailable", retryable: false },
+      { kind: "policy_blocked", message: "Swytchcode could not create the approval request (approvals are not on this Swytchcode plan). The command was not run. Set APPROVAL_MODE=desk and run npm run policies:sync.", exitCode: f.exitCode, category: "approval_unavailable", retryable: false },
       text,
     );
   }

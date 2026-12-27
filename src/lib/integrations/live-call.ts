@@ -1,5 +1,7 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import type { z } from "zod";
+import { PII_CHECK_ID, piiProblem } from "../guardrails/pii";
 import type { ExecError } from "../swytch/errors";
 import { execTool, type ExecInput } from "../swytch/runtime";
 import { TOOLS, type ToolKey } from "../swytch/tools";
@@ -15,6 +17,16 @@ export interface LiveCallOpts {
   check?: (data: unknown) => ExecError | null;
 }
 
+/** Bahi's own block, shown in the timeline like any other. No CLI ran, so there is no exit code. */
+export function blockedText(key: ToolKey, message: string, ctx?: CallCtx): ExecError {
+  const def = TOOLS[key];
+  const callId = ctx?.callId ?? `c_${randomUUID().slice(0, 8)}`;
+  ctx?.onEvent?.({ type: "tool_call", callId, integration: def.integration, tool: def.id, inputSummary: "" });
+  ctx?.onEvent?.({ type: "policy", callId, decision: "blocked", policyId: PII_CHECK_ID, message });
+  ctx?.onEvent?.({ type: "tool_result", callId, ok: false, summary: "Rok diya gaya: policy.", ms: 0, retries: 0 });
+  return { kind: "policy_blocked", policyId: PII_CHECK_ID, message };
+}
+
 /**
  * One Swytchcode call from a live adapter: execTool, then zod-parse the response.
  * Checks run inside the runtime, so a bad response is reported as a failed
@@ -23,6 +35,9 @@ export interface LiveCallOpts {
 export async function liveCall<S extends z.ZodType>(key: ToolKey, input: ExecInput, schema: S, opts: LiveCallOpts = {}): Promise<Outcome<z.infer<S>>> {
   const def = TOOLS[key];
   const what = opts.what ?? def.id;
+  // PAN and Aadhaar: no Swytchcode rule covers them. Emails are checked before they are encoded (gmail/live.ts).
+  const unsafe = def.mutating && def.integration !== "gmail" ? piiProblem(input.body) : null;
+  if (unsafe) return failure(blockedText(key, unsafe, opts.ctx));
   let parsed: z.infer<S> | undefined;
   const r = await execTool(def.id, input, {
     onEvent: opts.ctx?.onEvent,

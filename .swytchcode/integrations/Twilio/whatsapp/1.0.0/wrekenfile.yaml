@@ -1,0 +1,57 @@
+VERSION: 2.0.2
+# Hand-written Swytchcode provider for the one Twilio call Bahi makes
+# (https://www.twilio.com/docs/messaging/api/message-resource). The secret is never here.
+DEFAULTS:
+  basic_token: Basic <TWILIO_API_KEY>
+  w_base_url: https://api.twilio.com
+METHODS:
+  twilio.message.create:
+    SUMMARY: Send a WhatsApp message
+    DESC: Sends one WhatsApp message. Body for free text inside the 24-hour window, ContentSid for an approved template outside it.
+    HTTP:
+      METHOD: POST
+      ENDPOINT: /2010-04-01/Accounts/{AccountSid}/Messages.json
+      HEADERS:
+        Content-Type: application/x-www-form-urlencoded
+        Authorization: basic_token
+      CONTENT_TYPE: application/x-www-form-urlencoded
+      ACCEPT: application/json
+      BODY:
+        TYPE: STRUCT(MessageCreate)
+    EXECUTION:
+      KIND: http
+      MODE: sync
+    INPUTS:
+      - AccountSid:
+          TYPE: STRING
+          REQUIRED: true
+          LOCATION: path
+      - body:
+          TYPE: STRUCT(MessageCreate)
+          REQUIRED: true
+          LOCATION: body
+    RETURNS:
+      - RETURNTYPE: OBJECT
+        RETURNVAR: message
+        STATUS: 201
+    CANONICAL_ID: twilio.message.create
+STRUCTS:
+  MessageCreate:
+    - name: To
+      type: STRING
+      REQUIRED: true
+    - name: From
+      type: STRING
+      REQUIRED: true
+    - name: Body
+      type: STRING
+      REQUIRED: false
+    - name: ContentSid
+      type: STRING
+      REQUIRED: false
+    - name: ContentVariables
+      type: STRING
+      REQUIRED: false
+    - name: StatusCallback
+      type: STRING
+      REQUIRED: false

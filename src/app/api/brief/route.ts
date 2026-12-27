@@ -1,26 +1,17 @@
-import { computeBrief, type Brief } from "@/lib/brief";
-import { getIntegrations } from "@/lib/integrations";
-import { ownerMessage } from "@/lib/swytch/errors";
+import { computeBrief } from "@/lib/brief";
+import { getDb } from "@/lib/db/client";
+import { getEnv } from "@/lib/env";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
-/**
- * GET /api/brief -> right-rail numbers (to receive, overdue, received today) from the
- * Notion ledger. Reused for 15 s; ?fresh=1 (sent after every run) skips the cache.
- * The spoken daily brief additionally verifies open invoices with PayPal.
- */
-
-const TTL_MS = 15_000;
-let last: { at: number; brief: Brief } | undefined;
-
-export async function GET(request: Request) {
-  const fresh = new URL(request.url).searchParams.get("fresh") === "1";
-  if (!fresh && last && Date.now() - last.at < TTL_MS) return Response.json(last.brief);
-  const r = await computeBrief(getIntegrations(), { verify: false });
-  if (!r.ok) {
-    console.warn("[brief] ledger read failed:", r.error.message);
-    return Response.json({ error: ownerMessage(r.error, "Notion") }, { status: 502 });
+/** GET /api/brief -> right-rail numbers (to receive, overdue, received today) from the ledger. */
+export async function GET() {
+  try {
+    const brief = await computeBrief(await getDb(), { mode: getEnv().SWYTCH_MODE });
+    return Response.json(brief, { headers: { "cache-control": "no-store" } });
+  } catch (e) {
+    console.error("[brief] database read failed", e);
+    return Response.json({ error: "Ledger ka database nahi mila." }, { status: 502 });
   }
-  last = { at: Date.now(), brief: r.value };
-  return Response.json(r.value, { headers: { "cache-control": "no-store" } });
 }

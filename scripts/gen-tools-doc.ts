@@ -15,11 +15,15 @@ const tooling = JSON.parse(readFileSync(path.join(root, ".swytchcode", "tooling.
 };
 
 const CAPABILITY: Record<ToolKey, string> = {
+  razorpayCreateLink: "Create payment link",
+  razorpayFindLink: "Find link by reference_id",
+  razorpayGetLink: "Get payment link",
+  razorpayCancelLink: "Cancel payment link",
+  razorpayRefund: "Refund a payment",
   paypalCreateInvoice: "Create invoice (draft)",
   paypalSendInvoice: "Send invoice",
   paypalGetInvoice: "Get invoice",
   paypalListInvoices: "List invoices",
-  paypalSearchInvoices: "Search invoices",
   paypalRecordPayment: "Record a payment on an invoice (simulate a client paying)",
   paypalCancelInvoice: "Cancel a sent invoice",
   paypalDeleteDraft: "Delete a draft invoice",
@@ -29,28 +33,19 @@ const CAPABILITY: Record<ToolKey, string> = {
   gmailSend: "Send an email",
   gmailModify: "Add label / mark read",
   gmailInsert: "Insert a message into the inbox (seed script)",
-  gmailImport: "Import a message (alternative to insert, with spam scanning)",
   gmailListLabels: "List labels (find Bahi/Processed)",
   gmailCreateLabel: "Create label Bahi/Processed",
-  gmailProfile: "Get profile (account check)",
   slackPost: "Post a message",
   slackListChannels: "List channels (resolve channel ids)",
-  slackAuthTest: "Auth test",
   slackJoinChannel: "Join a channel (before first post)",
+  whatsappSend: "Send a WhatsApp message (text or approved template)",
   notionSearch: "Search (find Bahi Ledger by title)",
   notionGetDatabase: "Get database (-> data source id)",
   notionGetDataSource: "Get data source schema",
   notionUpdateDataSource: "Update data source schema (exact ledger properties)",
-  notionCreateDataSource: "Create data source in an existing database",
   notionQuery: "Query database (ledger rows)",
   notionCreatePage: "Create page (ledger row)",
   notionUpdatePage: "Update page properties",
-  jiraCreateIssue: "Create issue (delivery task)",
-  jiraGetIssue: "Get issue",
-  jiraSearch: "Search issues (JQL)",
-  jiraGetProject: "Get project",
-  jiraMyself: "Current user (account check)",
-  jiraDeleteIssue: "Delete issue (demo reset: Bahi tasks only)",
 };
 
 const NOTES: Partial<Record<ToolKey, string>> = {
@@ -68,11 +63,8 @@ const NOTES: Partial<Record<ToolKey, string>> = {
   slackListChannels: "Paginated (`cursor`); Bahi resolves names once and caches the ids.",
   notionSearch: 'Filter `{ property: "object", value: "data_source" }` (API 2025-09-03).',
   notionGetDatabase: "Canonical id has a typo in the registry: `notion.databas.get`.",
-  notionCreateDataSource: "Needs an existing database parent. The bundle has no POST /v1/databases, so the Bahi Ledger database itself is created once by hand (see npm run setup:notion).",
   notionQuery: "Path param is the DATA SOURCE id, not the database id.",
   notionCreatePage: 'Parent is `{ type: "data_source_id", data_source_id }`.',
-  jiraSearch: "Uses the current POST /rest/api/3/search/jql. The older `jira.api.search.create1` (/rest/api/3/search) is retired by Atlassian.",
-  jiraGetProject: "`project.get2` is GET /project/{projectIdOrKey}; `project.get` / `get1` are unrelated field-context endpoints.",
 };
 
 function endpoints(): Map<string, string> {
@@ -128,7 +120,7 @@ for (const key of Object.keys(TOOLS) as ToolKey[]) {
   const i = TOOLS[key].integration;
   byIntegration.set(i, [...(byIntegration.get(i) ?? []), key]);
 }
-const TITLE: Record<string, string> = { paypal: "PayPal (sandbox only)", gmail: "Gmail", slack: "Slack", notion: "Notion", jira: "Jira Cloud" };
+const TITLE: Record<string, string> = { razorpay: "Razorpay (test key)", paypal: "PayPal (sandbox only)", gmail: "Gmail", slack: "Slack", notion: "Notion", jira: "Jira Cloud" };
 for (const [integration, keys] of byIntegration) {
   lines.push(`## ${TITLE[integration] ?? integration}`, "", "| Capability | Canonical id | Endpoint | Required inputs | Notes |", "| --- | --- | --- | --- | --- |");
   for (const key of keys) {
@@ -144,7 +136,6 @@ lines.push(
   "## Project-level quirks (swytchcode 2.23.5)",
   "",
   "- `tooling.json` mode `sandbox` routes every call to each integration's `sandbox_endpoint`, which is `http://localhost` for all five bundles. Bahi runs the project in `production` mode and pins PayPal to `https://api-m.sandbox.paypal.com` for both endpoints (`npm run swytch:configure -- --apply`). The runtime refuses any PayPal call whose endpoint is not the sandbox host.",
-  "- Jira's `production_endpoint` ships as the placeholder `https://your-domain.atlassian.net`; `swytch:configure` sets it from `JIRA_BASE_URL`.",
   "- Idempotency is off by default. For PayPal Bahi sets `execution_policy.idempotency = { mode: dynamic, header_name: PayPal-Request-Id }`.",
   "- `swy exec` exit codes differ from the docs: unknown tool = 2 (category `not_found`), network failure = 4, policy block = 6 (category `policy_denied`), approval hold = 7 (plain text, no JSON). Bahi classifies by the JSON `category` first.",
   "- \"Required\" markers inside nested body schemas (e.g. `due_amount`, `gratuity` on PayPal invoice create) are not enforced by the kernel: a dry run with only detail, invoicer, primary_recipients and items validates. Top-level path params are enforced.",

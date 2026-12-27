@@ -1,17 +1,14 @@
 import "server-only";
-import { getClientDirectory, matchClient } from "./clients";
+import { getDb } from "./db/client";
 import { getEnv } from "./env";
 import { getMockRunHistory, getScripts, type RunScript } from "./fixtures";
-import { istDateKey } from "./format";
-import { getIntegrations } from "./integrations";
-import { APP_STATUS_FROM_NOTION, type LedgerRow } from "./integrations/types";
 import type { Invoice } from "./ledger";
 import type { RunRecord } from "./run-record";
+import { listInvoices } from "./store/invoices";
 import { getRunStore } from "./store/runs";
 
 /**
- * Page data access. Mock mode serves fixtures; live mode reads the Notion ledger
- * through Swytchcode. If that fails, live mode says "unavailable" with the reason
+ * Page data access. If the database cannot be read, pages say so with the reason
  * instead of pretending fixture data is real.
  */
 
@@ -24,40 +21,15 @@ export interface LedgerData {
   problem?: string;
 }
 
-/** Notion row -> ledger view. A Sent row past its due date counts as overdue. */
-export function rowToInvoice(row: LedgerRow, today: string): Invoice {
-  const client = matchClient(getClientDirectory(), row.client);
-  const status = row.status ? APP_STATUS_FROM_NOTION[row.status] : "draft";
-  const due = row.due ?? row.issued ?? today;
-  return {
-    id: row.invoiceId ?? row.pageId,
-    clientId: client?.id ?? "",
-    clientName: row.client || "(no client)",
-    clientEmail: row.clientEmail ?? client?.email ?? "",
-    description: row.description,
-    amountInr: row.amountInr ?? 0,
-    status: status === "sent" && due < today ? "overdue" : status,
-    issuedOn: row.issued ?? today,
-    dueOn: due,
-    paidOn: row.paidOn,
-    lastReminderOn: row.lastReminder,
-    payUrl: row.invoiceUrl,
-    jiraKey: row.jiraKey,
-  };
-}
-
-/**
- * The ledger for pages and the agent. Both modes read through the Notion adapter:
- * live = the real Notion ledger via Swytchcode, mock = the in-memory mock world
- * (seeded from fixtures), so invoices the agent creates in mock mode show up here too.
- */
+/** The ledger for pages. Reads the database; mock mode has its own, seeded from fixtures. */
 export async function getLedger(now: Date = new Date()): Promise<LedgerData> {
-  const integrations = getIntegrations();
-  const r = await integrations.notion.listLedger({ limit: 100 });
-  if (!r.ok) return { source: "unavailable", invoices: [], problem: r.error.message };
-  const today = istDateKey(now);
-  const invoices = r.value.map((row) => rowToInvoice(row, today)).sort((a, b) => b.issuedOn.localeCompare(a.issuedOn) || b.id.localeCompare(a.id));
-  return { source: integrations.mode === "mock" ? "fixtures" : "live", invoices };
+  try {
+    const invoices = await listInvoices(await getDb(), { now });
+    return { source: getEnv().SWYTCH_MODE === "mock" ? "fixtures" : "live", invoices };
+  } catch (e) {
+    console.error("[ledger] database read failed", e);
+    return { source: "unavailable", invoices: [], problem: "Database tak pahunch nahi paaye. DATABASE_URL aur Postgres check karein." };
+  }
 }
 
 export function getDemoScripts(): RunScript[] {

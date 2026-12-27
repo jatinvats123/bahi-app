@@ -12,29 +12,26 @@ const dir = path.join(process.cwd(), "fixtures", "recorded", "cli");
 const sample = (name: string) => JSON.parse(readFileSync(path.join(dir, `${name}.json`), "utf8")) as CliSample;
 
 describe("CLI exit codes", () => {
-  it("maps the documented codes 0-5 plus the observed 6 and 7", () => {
-    const expected: [number | null, ExecErrorKind][] = [
-      [0, "unknown"], // 0 is success; never classified as a failure kind
-      [1, "provider"],
-      [2, "validation"],
+  it("maps the codes of swytchcode 2.28; 7 is waiting, not a failure", () => {
+    const expected: [number, ExecErrorKind][] = [
+      [1, "validation"],
+      [2, "not_found"],
       [3, "auth"],
-      [4, "policy_blocked"],
-      [5, "not_found"],
+      [4, "network"],
       [6, "policy_blocked"],
       [7, "approval_required"],
-      [null, "unknown"],
-      [99, "unknown"],
     ];
     for (const [code, kind] of expected) expect(kindFromExitCode(code), `exit ${code}`).toBe(kind);
   });
 
   it("falls back to the exit code when stderr has nothing structured", () => {
     for (const [code, kind] of [
-      [2, "validation"],
+      [1, "validation"],
+      [2, "not_found"],
       [3, "auth"],
-      [4, "policy_blocked"],
-      [5, "not_found"],
-      [1, "provider"],
+      [4, "network"],
+      [6, "policy_blocked"],
+      [7, "approval_required"],
     ] as const) {
       expect(classifyCliFailure({ exitCode: code, stdout: "", stderr: "something went wrong" }).kind).toBe(kind);
     }
@@ -177,7 +174,7 @@ describe("phase 4: approvals on a plan without them", () => {
     const e = classifyCliFailure({ exitCode: 6, stdout: "", stderr });
     expect(e.kind).toBe("policy_blocked");
     expect(e.category).toBe("approval_unavailable");
-    expect(e.message).toMatch(/APPROVAL_MODE=gate/);
+    expect(e.message).toMatch(/APPROVAL_MODE=desk/);
   });
 
   it("a real HITL hold says Swytchcode holds it", () => {

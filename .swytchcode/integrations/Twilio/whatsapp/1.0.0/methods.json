@@ -1,0 +1,5 @@
+{
+  "methods": [
+    { "canonical_id": "twilio.message.create", "method_name": "Send a WhatsApp message" }
+  ]
+}

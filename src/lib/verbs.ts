@@ -15,10 +15,12 @@ export interface ToolVerb {
 }
 
 export const INTEGRATION_LABEL: Record<Integration, string> = {
+  razorpay: "Razorpay",
   paypal: "PayPal",
   gmail: "Gmail",
   slack: "Slack",
   notion: "Notion",
+  twilio: "WhatsApp",
   jira: "Jira",
 };
 
@@ -34,14 +36,18 @@ const LEGACY_VERBS: Record<string, ToolVerb> = {
   "slack.chat.post_message": { running: "Slack par likh raha hoon", done: "Slack par likha" },
   "notion.ledger.find_client": { running: "Client dhoondh raha hoon", done: "Client mila" },
   "notion.ledger.query": { running: "Ledger dekh raha hoon", done: "Ledger dekha" },
+  "jira.api.issue.create": { running: "Jira task bana raha hoon", done: "Jira task banaya" },
+  "jira.api.jql.create": { running: "Jira mein dhoondh raha hoon", done: "Jira mein dhoondha" },
   "notion.ledger.upsert_row": { running: "Ledger mein likh raha hoon", done: "Ledger mein likha" },
 };
 
 const FALLBACK: Record<Integration, ToolVerb> = {
+  razorpay: { running: "Razorpay se baat", done: "Razorpay kaam hua" },
   paypal: { running: "PayPal se baat", done: "PayPal kaam hua" },
   gmail: { running: "Gmail se baat", done: "Gmail kaam hua" },
   slack: { running: "Slack se baat", done: "Slack kaam hua" },
   notion: { running: "Notion se baat", done: "Notion kaam hua" },
+  twilio: { running: "WhatsApp se baat", done: "WhatsApp kaam hua" },
   jira: { running: "Jira se baat", done: "Jira kaam hua" },
 };
 

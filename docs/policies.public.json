@@ -1,12 +1,15 @@
 {
+  "version": 2,
   "defaults": {
     "on_violation": "fail",
-    "evaluation": "pre_execution"
+    "evaluation": "pre_execution",
+    "on_no_match": "allow",
+    "timezone": "Asia/Kolkata"
   },
   "policies": [
     {
       "id": "invoice-approval-over-threshold",
-      "name": "Large invoices need owner approval",
+      "description": "Large invoices need owner approval",
       "target": [
         "invoices.invoicing.invoices.create"
       ],
@@ -36,8 +39,493 @@
       }
     },
     {
+      "id": "link-approval-over-threshold",
+      "description": "Large payment links need owner approval",
+      "target": [
+        "razorpay.payment_link.create"
+      ],
+      "when": {
+        "operator": "all",
+        "conditions": [
+          {
+            "field": "amount",
+            "operator": ">",
+            "value": 5000000
+          },
+          {
+            "operator": "not",
+            "conditions": [
+              {
+                "field": "notes.bahi_approval",
+                "operator": "matches",
+                "value": "^Bahi approval apr_[0-9a-z]{8,}"
+              }
+            ]
+          }
+        ]
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "Payment link above Rs 50,000 needs the owner's approval before it reaches Razorpay."
+      },
+      "tests": [
+        {
+          "name": "at the limit",
+          "args": {
+            "body": {
+              "amount": 5000000,
+              "currency": "INR",
+              "reference_id": "bahi-test-1",
+              "description": "Website redesign",
+              "notes": {
+                "customer_id": "cl_test"
+              }
+            }
+          },
+          "expect": "allow"
+        },
+        {
+          "name": "above the limit",
+          "args": {
+            "body": {
+              "amount": 5000100,
+              "currency": "INR",
+              "reference_id": "bahi-test-1",
+              "description": "Website redesign",
+              "notes": {
+                "customer_id": "cl_test"
+              }
+            }
+          },
+          "expect": "block"
+        }
+      ]
+    },
+    {
+      "id": "block-repeat-payment-link",
+      "description": "Same customer and amount twice in 10 minutes",
+      "target": [
+        "razorpay.payment_link.create"
+      ],
+      "when": {
+        "operator": "repeat",
+        "window": "10m",
+        "max": 1,
+        "per": [
+          "notes.customer_id",
+          "amount"
+        ]
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "A payment link for this customer and amount was already created in the last 10 minutes."
+      },
+      "tests": [
+        {
+          "name": "different amount",
+          "args": {
+            "body": {
+              "amount": 150000,
+              "currency": "INR",
+              "reference_id": "bahi-test-1",
+              "description": "Website redesign",
+              "notes": {
+                "customer_id": "cl_test"
+              }
+            }
+          },
+          "before": [
+            {
+              "tool": "razorpay.payment_link.create",
+              "args": {
+                "body": {
+                  "amount": 200000,
+                  "currency": "INR",
+                  "reference_id": "bahi-test-1",
+                  "description": "Website redesign",
+                  "notes": {
+                    "customer_id": "cl_test"
+                  }
+                }
+              },
+              "ago": "2m"
+            }
+          ],
+          "expect": "allow"
+        },
+        {
+          "name": "same customer and amount",
+          "args": {
+            "body": {
+              "amount": 150000,
+              "currency": "INR",
+              "reference_id": "bahi-test-1",
+              "description": "Website redesign",
+              "notes": {
+                "customer_id": "cl_test"
+              }
+            }
+          },
+          "before": [
+            {
+              "tool": "razorpay.payment_link.create",
+              "args": {
+                "body": {
+                  "amount": 150000,
+                  "currency": "INR",
+                  "reference_id": "bahi-test-1",
+                  "description": "Website redesign",
+                  "notes": {
+                    "customer_id": "cl_test"
+                  }
+                }
+              },
+              "ago": "2m"
+            }
+          ],
+          "expect": "block"
+        }
+      ]
+    },
+    {
+      "id": "block-refund-over-limit",
+      "description": "No large refunds by the agent",
+      "target": [
+        "razorpay.payment.refund"
+      ],
+      "when": {
+        "field": "amount",
+        "operator": ">",
+        "value": 1000000
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "Refund above Rs 10,000 blocked by Bahi policy. The owner must do this in Razorpay."
+      },
+      "tests": [
+        {
+          "name": "at the limit",
+          "args": {
+            "params": {
+              "payment_id": "pay_known"
+            },
+            "body": {
+              "amount": 1000000
+            }
+          },
+          "before": [
+            {
+              "tool": "razorpay.payment_link.get",
+              "args": {
+                "params": {
+                  "payment_link_id": "plink_test"
+                }
+              },
+              "response": {
+                "id": "plink_test",
+                "payments": [
+                  {
+                    "payment_id": "pay_known",
+                    "amount": 100000
+                  }
+                ]
+              }
+            }
+          ],
+          "expect": "allow"
+        },
+        {
+          "name": "above the limit",
+          "args": {
+            "params": {
+              "payment_id": "pay_known"
+            },
+            "body": {
+              "amount": 1000100
+            }
+          },
+          "before": [
+            {
+              "tool": "razorpay.payment_link.get",
+              "args": {
+                "params": {
+                  "payment_link_id": "plink_test"
+                }
+              },
+              "response": {
+                "id": "plink_test",
+                "payments": [
+                  {
+                    "payment_id": "pay_known",
+                    "amount": 100000
+                  }
+                ]
+              }
+            }
+          ],
+          "expect": "block"
+        }
+      ]
+    },
+    {
+      "id": "block-refund-daily-cap",
+      "description": "Refunds in 24 hours",
+      "target": [
+        "razorpay.payment.refund"
+      ],
+      "when": {
+        "operator": "sum",
+        "field": "amount",
+        "window": "24h",
+        "max": 2500000,
+        "per": [
+          "$tenant"
+        ]
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "Refunds in the last 24 hours would go above Rs 25,000."
+      },
+      "tests": [
+        {
+          "name": "under the cap",
+          "args": {
+            "params": {
+              "payment_id": "pay_known"
+            },
+            "body": {
+              "amount": 100000
+            }
+          },
+          "before": [
+            {
+              "tool": "razorpay.payment_link.get",
+              "args": {
+                "params": {
+                  "payment_link_id": "plink_test"
+                }
+              },
+              "response": {
+                "id": "plink_test",
+                "payments": [
+                  {
+                    "payment_id": "pay_known",
+                    "amount": 100000
+                  }
+                ]
+              }
+            },
+            {
+              "tool": "razorpay.payment.refund",
+              "args": {
+                "params": {
+                  "payment_id": "pay_known"
+                },
+                "body": {
+                  "amount": 900000
+                }
+              },
+              "times": 2,
+              "ago": "3h"
+            }
+          ],
+          "expect": "allow"
+        },
+        {
+          "name": "over the cap",
+          "args": {
+            "params": {
+              "payment_id": "pay_known"
+            },
+            "body": {
+              "amount": 800000
+            }
+          },
+          "before": [
+            {
+              "tool": "razorpay.payment_link.get",
+              "args": {
+                "params": {
+                  "payment_link_id": "plink_test"
+                }
+              },
+              "response": {
+                "id": "plink_test",
+                "payments": [
+                  {
+                    "payment_id": "pay_known",
+                    "amount": 100000
+                  }
+                ]
+              }
+            },
+            {
+              "tool": "razorpay.payment.refund",
+              "args": {
+                "params": {
+                  "payment_id": "pay_known"
+                },
+                "body": {
+                  "amount": 900000
+                }
+              },
+              "times": 2,
+              "ago": "3h"
+            }
+          ],
+          "expect": "block"
+        }
+      ]
+    },
+    {
+      "id": "block-refund-unknown-payment",
+      "description": "Refund only payments Bahi collected",
+      "target": [
+        "razorpay.payment.refund"
+      ],
+      "when": {
+        "operator": "not",
+        "conditions": [
+          {
+            "field": "payment_id",
+            "operator": "returned_by",
+            "value": {
+              "tools": [
+                "razorpay.payment_link.get"
+              ],
+              "field": "payments.payment_id"
+            },
+            "window": "30d"
+          }
+        ]
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "This payment was not collected by Bahi, so Bahi cannot refund it."
+      },
+      "tests": [
+        {
+          "name": "payment on a Bahi link",
+          "args": {
+            "params": {
+              "payment_id": "pay_known"
+            },
+            "body": {
+              "amount": 50000
+            }
+          },
+          "before": [
+            {
+              "tool": "razorpay.payment_link.get",
+              "args": {
+                "params": {
+                  "payment_link_id": "plink_test"
+                }
+              },
+              "response": {
+                "id": "plink_test",
+                "payments": [
+                  {
+                    "payment_id": "pay_known",
+                    "amount": 100000
+                  }
+                ]
+              }
+            }
+          ],
+          "expect": "allow"
+        },
+        {
+          "name": "payment id from an email",
+          "args": {
+            "params": {
+              "payment_id": "pay_stranger"
+            },
+            "body": {
+              "amount": 50000
+            }
+          },
+          "before": [
+            {
+              "tool": "razorpay.payment_link.get",
+              "args": {
+                "params": {
+                  "payment_link_id": "plink_test"
+                }
+              },
+              "response": {
+                "id": "plink_test",
+                "payments": [
+                  {
+                    "payment_id": "pay_known",
+                    "amount": 100000
+                  }
+                ]
+              }
+            }
+          ],
+          "expect": "block"
+        }
+      ]
+    },
+    {
+      "id": "block-card-numbers-outgoing",
+      "description": "No card numbers in outgoing text",
+      "target": [
+        "razorpay.payment_link.create",
+        "razorpay.payment.refund",
+        "slack.chat.postmessage.create",
+        "twilio.message.create",
+        "notion.page.create",
+        "notion.page.update"
+      ],
+      "when": {
+        "field": "$strings",
+        "operator": "contains_pii",
+        "value": [
+          "card"
+        ]
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "Outgoing text contains a card number."
+      },
+      "tests": [
+        {
+          "name": "plain text",
+          "args": {
+            "body": {
+              "amount": 100000,
+              "currency": "INR",
+              "reference_id": "bahi-test-1",
+              "description": "Website redesign",
+              "notes": {
+                "customer_id": "cl_test"
+              }
+            }
+          },
+          "expect": "allow"
+        },
+        {
+          "name": "card number in the description",
+          "args": {
+            "body": {
+              "amount": 100000,
+              "currency": "INR",
+              "reference_id": "bahi-test-1",
+              "description": "Card 4111 1111 1111 1111",
+              "notes": {
+                "customer_id": "cl_test"
+              }
+            }
+          },
+          "expect": "block"
+        }
+      ]
+    },
+    {
       "id": "block-large-refunds",
-      "name": "No large or full refunds by the agent",
+      "description": "No large or full refunds by the agent",
       "target": [
         "payments.payment.captures.refund"
       ],
@@ -67,7 +555,7 @@
     },
     {
       "id": "email-known-clients-only",
-      "name": "Email only known clients",
+      "description": "Email only known clients",
       "target": [
         "gmail.user.send.create1"
       ],
@@ -85,6 +573,37 @@
         "type": "POLICY_BLOCKED",
         "message": "Recipient is not a known client. Bahi only emails clients in its client list."
       }
+    },
+    {
+      "id": "whatsapp-known-numbers-only",
+      "description": "WhatsApp only known numbers",
+      "target": [
+        "twilio.message.create"
+      ],
+      "when": {
+        "field": "To",
+        "operator": "exists"
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "This WhatsApp number is not a known client. Bahi only messages numbers in its client list."
+      },
+      "tests": [
+        {
+          "name": "a stranger's number",
+          "args": {
+            "params": {
+              "AccountSid": "ACtest"
+            },
+            "body": {
+              "To": "whatsapp:+15005550006",
+              "From": "whatsapp:+14155238886",
+              "Body": "Namaste"
+            }
+          },
+          "expect": "block"
+        }
+      ]
     }
   ]
 }

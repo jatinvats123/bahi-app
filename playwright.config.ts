@@ -39,6 +39,7 @@ export default defineConfig({
     timeout: 300_000,
     stdout: "ignore",
     stderr: "pipe",
-    env: { SWYTCH_MODE: "mock", AGENT_MODE: "replay", REPLAY_SPEED: "8", BUSINESS_NAME: "DukaanSetu" },
+    // Blank on purpose: a real .env in the folder must not lock the tests out.
+    env: { OWNER_PASSWORD: "", LIVE_GUEST: "0", SWYTCH_MODE: "mock", AGENT_MODE: "replay", REPLAY_SPEED: "8", BUSINESS_NAME: "DukaanSetu" },
   },
 });

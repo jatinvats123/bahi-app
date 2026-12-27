@@ -1,15 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getDb } from "../db/client";
 import type { RunEventDraft } from "../events";
 import type { ExecInput, ExecOptions, ExecResult } from "../swytch/runtime";
 import { createGmailLive } from "./gmail/live";
 import { createIntegrations } from "./index";
-import { createJiraLive } from "./jira/live";
-import { createGmailMock, createJiraMock, createNotionMock, createPaypalMock, createSlackMock } from "./mock/adapters";
+import { createGmailMock, createNotionMock, createPaypalMock, createSlackMock } from "./mock/adapters";
 import { mockWorld, resetMockWorld } from "./mock/world";
 import { createNotionLive } from "./notion/live";
 import { createPaypalLive } from "./paypal/live";
+import { createRazorpayLive } from "./razorpay/live";
 import { createSlackLive } from "./slack/live";
-import type { GmailAdapter, Integrations, JiraAdapter, NotionAdapter, PaypalAdapter, SlackAdapter } from "./types";
+import type { GmailAdapter, Integrations, NotionAdapter, PaypalAdapter, SlackAdapter } from "./types";
 
 // Live adapters talk to Swytchcode only through execTool; stub it to capture requests.
 const calls: { tool: string; input: ExecInput }[] = [];
@@ -19,13 +20,13 @@ vi.mock("../swytch/runtime", () => ({
     calls.push({ tool, input });
     const data = respond(tool, input);
     const invalid = opts.validate?.(data);
-    if (invalid) return { ok: false, error: invalid, ms: 5, callId: "c", transport: "cli" };
-    return { ok: true, data, ms: 5, callId: "c", transport: "cli" };
+    if (invalid) return { ok: false, status: "failed", error: invalid, ms: 5, callId: "c", transport: "cli" };
+    return { ok: true, status: "done", data, ms: 5, callId: "c", transport: "cli" };
   },
 }));
 
 // ---- type-level: both implementations satisfy the same interfaces
-const typeChecks: [PaypalAdapter, PaypalAdapter, GmailAdapter, GmailAdapter, SlackAdapter, SlackAdapter, NotionAdapter, NotionAdapter, JiraAdapter, JiraAdapter] = [
+const typeChecks: [PaypalAdapter, PaypalAdapter, GmailAdapter, GmailAdapter, SlackAdapter, SlackAdapter, NotionAdapter, NotionAdapter] = [
   createPaypalLive(),
   createPaypalMock(),
   createGmailLive(),
@@ -34,8 +35,6 @@ const typeChecks: [PaypalAdapter, PaypalAdapter, GmailAdapter, GmailAdapter, Sla
   createSlackMock(),
   createNotionLive(),
   createNotionMock(),
-  createJiraLive(),
-  createJiraMock(),
 ];
 void typeChecks;
 
@@ -45,7 +44,7 @@ describe("live and mock adapters", () => {
   it("expose exactly the same methods", () => {
     const live = createIntegrations("live");
     const mock = createIntegrations("mock");
-    for (const key of ["paypal", "gmail", "slack", "notion", "jira"] as const) {
+    for (const key of ["paypal", "gmail", "slack", "notion", "razorpay"] as const) {
       expect(methods(mock[key]), key).toEqual(methods(live[key]));
       expect(methods(live[key]).length, key).toBeGreaterThan(2);
     }
@@ -59,11 +58,13 @@ describe("mock world", () => {
   let events: RunEventDraft[];
   const ctx = () => ({ onEvent: (e: RunEventDraft) => events.push(e) });
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    // Every mock call reads the emergency stop; open the embedded database before the clock starts.
+    await getDb();
     resetMockWorld(new Date("2026-09-25T06:00:00Z"));
     m = createIntegrations("mock");
     events = [];
-  });
+  }, 30_000);
 
   it("invoice lifecycle: create, send, record payment, paid", async () => {
     const created = await m.paypal.createInvoice({ clientName: "Sharma Traders", recipientEmail: "s@x.in", description: "Website redesign", amountInr: 15000, intentKey: "k1" }, ctx());
@@ -121,7 +122,7 @@ describe("mock world", () => {
   });
 
   it("notion: upsert by intent key is idempotent", async () => {
-    const row = { client: "Verma Sweets", clientEmail: null, amountInr: 80000, description: "Reels", invoiceId: null, invoiceUrl: null, status: "Awaiting approval" as const, issued: "2026-09-25", due: null, lastReminder: null, paidOn: null, jiraKey: null, intentKey: "intent-v1" };
+    const row = { client: "Verma Sweets", clientEmail: null, amountInr: 80000, description: "Reels", invoiceId: null, invoiceUrl: null, status: "Awaiting approval" as const, issued: "2026-09-25", due: null, lastReminder: null, paidOn: null, intentKey: "intent-v1" };
     const a = await m.notion.upsertLedgerRow(row);
     const b = await m.notion.upsertLedgerRow({ ...row, status: "Sent" });
     expect(a.ok && a.value.created).toBe(true);
@@ -129,14 +130,6 @@ describe("mock world", () => {
     expect(a.ok && b.ok && a.value.pageId === b.value.pageId).toBe(true);
     const found = await m.notion.findByIntentKey("intent-v1");
     expect(found.ok && found.value?.status).toBe("Sent");
-  });
-
-  it("jira: delivery task can be found by invoice id", async () => {
-    await m.jira.createDeliveryTask({ invoiceId: "INV-2026-0131", clientName: "Gupta Electronics", description: "Catalogue", amountInr: 24000 });
-    const found = await m.jira.findTaskByInvoiceId("INV-2026-0131");
-    expect(found.ok && found.value?.key).toBe("BAHI-17");
-    const none = await m.jira.findTaskByInvoiceId("INV-X");
-    expect(none.ok && none.value).toBeNull();
   });
 
   it("slack posts land in the mock world", async () => {
@@ -212,16 +205,9 @@ describe("live adapters build the right Swytchcode calls", () => {
     expect(Buffer.from(body.raw, "base64url").toString("utf8")).toContain("To: a@b.in\r\nSubject: Hi");
   });
 
-  it("Jira search uses JQL on the invoice label", async () => {
-    respond = () => ({ issues: [] });
-    const r = await createJiraLive().findTaskByInvoiceId("INV2-1");
-    expect(r.ok && r.value).toBeNull();
-    expect((calls[0]?.input.body as { jql: string }).jql).toContain('labels = "bahi-inv-INV2-1"');
-  });
-
   it("a schema mismatch is a provider error", async () => {
     respond = () => ({ unexpected: true });
-    const r = await createJiraLive().getProject();
+    const r = await createRazorpayLive().getLink("plink_1");
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error.kind).toBe("provider");
   });

@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Fraunces, IBM_Plex_Mono, Manrope, Tiro_Devanagari_Hindi } from "next/font/google";
+import { headers } from "next/headers";
 import { connection } from "next/server";
+import { StoppedBanner } from "@/components/home/StoppedBanner";
 import { BottomBar, MobileTopBar } from "@/components/shell/BottomBar";
 import { DemoControls } from "@/components/shell/DemoControls";
 import { OfflineBanner } from "@/components/shell/OfflineBanner";
@@ -49,6 +51,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   // Env (mock/live mode, business name) is read per request, not baked in at build time.
   await connection();
   const config = getPublicConfig();
+  // Set by src/proxy.ts for /live only: a visitor sees the demo, not the owner's navigation.
+  const guest = (await headers()).get("x-bahi-guest") === "1" && !config.publicDemo;
 
   return (
     <html
@@ -67,17 +71,18 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           Seedha kaam par jao
         </a>
         <ToastProvider>
-          <Sidebar businessName={config.businessName} mode={config.mode} agentMode={config.agentMode} />
-          <div className="min-h-[100dvh] md:pl-[var(--sidebar-w)]">
-            <MobileTopBar businessName={config.businessName} mode={config.mode} agentMode={config.agentMode} />
+          {guest ? null : <Sidebar businessName={config.businessName} mode={config.mode} agentMode={config.agentMode} />}
+          <div className={`min-h-[100dvh] ${guest ? "" : "md:pl-[var(--sidebar-w)]"}`}>
+            {guest ? null : <MobileTopBar businessName={config.businessName} mode={config.mode} agentMode={config.agentMode} />}
             {config.publicDemo ? <PublicDemoBanner /> : null}
             <OfflineBanner />
+            {guest ? null : <StoppedBanner />}
             <main id="main" className="ledger-paper min-h-[100dvh] pb-[calc(64px+env(safe-area-inset-bottom))] md:pb-0">
               {children}
             </main>
           </div>
-          <BottomBar />
-          <DemoControls mode={config.mode} agentMode={config.agentMode} publicDemo={config.publicDemo} modelReady={config.models.gemini.configured || config.models.groq.configured} />
+          {guest ? null : <BottomBar />}
+          {guest ? null : <DemoControls mode={config.mode} agentMode={config.agentMode} publicDemo={config.publicDemo} modelReady={config.models.gemini.configured || config.models.groq.configured} />}
         </ToastProvider>
       </body>
     </html>

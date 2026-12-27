@@ -40,9 +40,9 @@ export function GuardrailsPanel({ status }: { status: GuardrailStatus }) {
         <li className="border-b border-rule/70 px-4 py-3.5">
           <p className="font-serif text-[16px] leading-snug text-ink">Approval kaise hota hai</p>
           <p className="mt-1 text-[13.5px] text-ink">
-            {status.approvalMode === "gate"
-              ? `Swytchcode bada invoice rok leta hai. Owner Bahi dashboard (ya Slack link) se approve kare to hi PayPal tak jaata hai. ${Math.round(status.approvalTimeoutSec / 60)} minute mein faisla na ho to expire.`
-              : "Swytchcode Slack mein Approve / Deny maangta hai (Swytchcode plan mein approvals chahiye)."}
+            {status.approvalMode === "desk"
+              ? `Swytchcode bada payment link rok leta hai. Owner Bahi dashboard (ya Slack link) se approve kare to hi Razorpay tak jaata hai. ${Math.round(status.approvalTimeoutSec / 60)} minute mein faisla na ho to expire.`
+              : "Swytchcode Slack mein Approve / Deny maangta hai (Swytchcode Business plan chahiye) aur approve hone par khud chalata hai."}
           </p>
           <p className="mt-0.5 text-[12.5px] text-ink-soft">
             Mode: <span className="num">APPROVAL_MODE={status.approvalMode}</span>
