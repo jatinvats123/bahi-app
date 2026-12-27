@@ -4,18 +4,19 @@ import { mergeAudit, parseExecLines, parsePolicyLines, runCalls } from "./audit"
 
 // Shapes copied from ~/.swytchcode/audit/2026-09-25.jsonl (swytchcode 2.23.5), request args and headers removed.
 const LOG = [
-  '{"execution_id":"pol_aa0e02599136","timestamp":"2026-09-25T18:53:00Z","project":"Bahi","tool":"invoices.invoicing.invoices.create","outcome":"policy_violation","duration_ms":0,"policy_decision":"blocked","policy_id":"invoice-approval-over-threshold","policy_operator":"all"}',
-  '{"execution_id":"pol_5f253e3d0a71","timestamp":"2026-09-25T18:52:30Z","project":"Bahi","tool":"payments.payment.captures.refund","outcome":"policy_violation","duration_ms":0,"policy_decision":"blocked","policy_id":"block-large-refunds"}',
-  '{"execution_id":"exec_1","timestamp":"2026-09-25T18:08:03Z","project":"Bahi","tool":"slack.auth.test.list","outcome":"success","duration_ms":388,"network":[{"id":"nw_1","host":"slack.com","method":"GET","status":200,"duration_ms":333,"category":"exec"}]}',
-  '{"execution_id":"exec_2","timestamp":"2026-09-25T18:10:00Z","project":"Bahi","tool":"invoices.invoicing.invoices.get","outcome":"success","duration_ms":2400,"network":[{"status":503,"category":"exec"},{"status":200,"category":"exec"}]}',
-  '{"execution_id":"exec_3","timestamp":"2026-09-25T18:11:00Z","project":"OtherProject","tool":"slack.auth.test.list","outcome":"success","duration_ms":10}',
+  '{"execution_id":"pol_aa0e02599136","timestamp":"2026-09-25T18:53:00Z","tenant_id":"shop_a","project":"Bahi","tool":"invoices.invoicing.invoices.create","outcome":"policy_violation","duration_ms":0,"policy_decision":"blocked","policy_id":"invoice-approval-over-threshold","policy_operator":"all"}',
+  '{"execution_id":"pol_5f253e3d0a71","timestamp":"2026-09-25T18:52:30Z","tenant_id":"shop_a","project":"Bahi","tool":"payments.payment.captures.refund","outcome":"policy_violation","duration_ms":0,"policy_decision":"blocked","policy_id":"block-large-refunds"}',
+  '{"execution_id":"exec_1","timestamp":"2026-09-25T18:08:03Z","tenant_id":"shop_a","project":"Bahi","tool":"slack.auth.test.list","outcome":"success","duration_ms":388,"network":[{"id":"nw_1","host":"slack.com","method":"GET","status":200,"duration_ms":333,"category":"exec"}]}',
+  '{"execution_id":"exec_2","timestamp":"2026-09-25T18:10:00Z","tenant_id":"shop_a","project":"Bahi","tool":"invoices.invoicing.invoices.get","outcome":"success","duration_ms":2400,"network":[{"status":503,"category":"exec"},{"status":200,"category":"exec"}]}',
+  '{"execution_id":"exec_3","timestamp":"2026-09-25T18:11:00Z","tenant_id":"shop_a","project":"OtherProject","tool":"slack.auth.test.list","outcome":"success","duration_ms":10}',
   '{"execution_id":"SWY-ERR-11E1A1","timestamp":"2026-09-25T12:32:58Z","tool":"","outcome":"error","duration_ms":0}',
+  '{"execution_id":"exec_b","tenant_id":"shop_b","timestamp":"2026-09-25T18:12:00Z","project":"Bahi","tool":"slack.auth.test.list","outcome":"success","duration_ms":10}',
   "not json",
 ].join("\n");
 
 describe("Swytchcode audit parsing", () => {
   it("reads decisions, proves blocks never hit the network, and counts retries only when attempts show them", () => {
-    const rows = parseExecLines(LOG, "Bahi");
+    const rows = parseExecLines(LOG, "Bahi", "shop_a");
     expect(rows.map((r) => r.id)).toEqual(["pol_aa0e02599136", "pol_5f253e3d0a71", "exec_1", "exec_2"]);
     expect(rows[0]).toMatchObject({ decision: "approval", noNetwork: true, outcome: "held by invoice-approval-over-threshold", integration: "paypal" });
     expect(rows[1]).toMatchObject({ decision: "blocked", noNetwork: true, policyId: "block-large-refunds" });
@@ -53,7 +54,7 @@ describe("Swytchcode audit parsing", () => {
         ev("run_mock", 2, "2026-09-25T10:00:00.100Z", { type: "tool_result", callId: "m1", ok: true, summary: "ok", ms: 120, retries: 0 }),
       ],
     };
-    const merged = mergeAudit(parseExecLines(LOG, "Bahi"), runCalls([live, mock]));
+    const merged = mergeAudit(parseExecLines(LOG, "Bahi", "shop_a"), runCalls([live, mock]));
     expect(merged.find((r) => r.id === "pol_5f253e3d0a71")?.runId).toBe("run_live");
     const mockRow = merged.find((r) => r.source === "run");
     expect(mockRow).toMatchObject({ runId: "run_mock", decision: "allowed", outcome: "ok (mock)", retries: null });

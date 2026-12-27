@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { matchClient } from "../clients";
-import { getClients } from "../fixtures";
 import { paypalEndpointProblem, policiesTargeting, type Manifest } from "./project";
 import { sanitize } from "./sanitize";
 import { ALL_TOOL_IDS, TOOLS, toolById } from "./tools";
@@ -73,15 +71,5 @@ describe("sanitize", () => {
     const out = sanitize({ payload: { body: { data } } }) as { payload: { body: { data: string } } };
     const text = Buffer.from(out.payload.body.data, "base64url").toString("utf8");
     expect(text).toMatch(/^Hi, write to user_\d+@example\.com$/);
-  });
-});
-
-describe("client matching", () => {
-  const clients = getClients();
-  it("resolves spoken aliases, longest match first", () => {
-    expect(matchClient(clients, "Sharma ji ko website redesign ke liye 15,000 ka invoice bhejo")?.id).toBe("cl_sharma");
-    expect(matchClient(clients, "Verma Sweets ko 80,000 ka invoice bhejo")?.id).toBe("cl_verma");
-    expect(matchClient(clients, "gupta electronics ka payment aaya?")?.id).toBe("cl_gupta");
-    expect(matchClient(clients, "Mehta ko bhejo")).toBeNull();
   });
 });

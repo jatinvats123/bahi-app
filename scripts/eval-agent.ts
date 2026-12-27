@@ -50,6 +50,7 @@ async function main() {
   const { getDb } = await import("../src/lib/db/client");
   const { nextSendTime } = await import("../src/lib/collect/schedule");
   const { reseedFixtures } = await import("../src/lib/db/seed");
+  const { FIRST_SHOP, setShopForProcess } = await import("../src/lib/tenant");
   const env = getEnv();
   const alertsChannel = env.SLACK_ALERTS_CHANNEL ?? env.SLACK_OPS_CHANNEL;
 
@@ -146,9 +147,10 @@ async function main() {
       const clock = nextSendTime(new Date());
       resetMockWorld(clock);
       await reseedFixtures(await getDb(), clock);
+      await setShopForProcess(FIRST_SHOP);
       const integrations = createIntegrations("mock");
       const started = Date.now();
-      const r = await runAgent({ text: sc.command, source: "text" }, { integrations, now: () => clock });
+      const r = await runAgent({ text: sc.command, source: "text", by: "owner" }, { integrations, now: () => clock });
       const secs = ((Date.now() - started) / 1000).toFixed(1);
       const errors = r.events.filter((e) => e.type === "error");
       const checks = sc.check({ seq: r.toolSequence, calls: r.toolCalls, reply: r.reply, events: r.events });

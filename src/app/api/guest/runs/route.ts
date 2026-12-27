@@ -9,6 +9,7 @@ import { getRunLimiter } from "@/lib/rate-limit";
 import { playRecording } from "@/lib/replay/player";
 import { loadRecording } from "@/lib/replay/store";
 import { streamRun } from "@/lib/stream-run";
+import { asTenant, GUEST_SHOP } from "@/lib/tenant";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -33,7 +34,7 @@ export async function POST(request: Request) {
     const recording = await loadRecording(RECORDED_FOR[action]).catch(() => null);
     if (!recording) return Response.json({ error: "The recording is missing." }, { status: 503 });
     const runId = newRunId().replace(/^run_/, "rpl_");
-    return streamRun(runId, (onEvent, signal) => playRecording(recording, { runId, source: "text", signal, onEvent, timing: { speed: env.REPLAY_SPEED } }), false);
+    return asTenant(GUEST_SHOP, async () => streamRun(runId, (onEvent, signal) => playRecording(recording, { runId, source: "text", signal, onEvent, timing: { speed: env.REPLAY_SPEED } }), false));
   }
 
   if (!env.LIVE_GUEST) return Response.json({ error: "Live test is off here.", useRecorded: true }, { status: 503 });
@@ -51,7 +52,7 @@ export async function POST(request: Request) {
   }
   const visitor = (await readVisitor()) ?? newVisitorId();
   const runId = newRunId();
-  const res = streamRun(runId, (onEvent) => runGuest(action, amountInr, { runId, visitor, db, io: getIntegrations(), onEvent }), false);
+  const res = await asTenant(GUEST_SHOP, async () => streamRun(runId, (onEvent) => runGuest(action, amountInr, { runId, visitor, db, io: getIntegrations(), onEvent }), false), db);
   const secure = env.BAHI_PUBLIC_URL.startsWith("https:") ? "; Secure" : "";
   res.headers.append("set-cookie", `${VISITOR_COOKIE}=${visitor}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800${secure}`);
   return res;

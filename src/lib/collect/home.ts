@@ -3,8 +3,8 @@ import { and, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { actions, customers, invoices, replies, type ActionRow, type DecisionRow } from "../db/schema";
 import { formatDateIST, formatINR } from "../format";
-import type { Workspace } from "../store/invoices";
 import { getSettings } from "../store/settings";
+import { tenantId } from "../tenant";
 import { leftInr, openBills, openDecisions, type Bill } from "./books";
 import { addDays, dayDiff, dayKey } from "./schedule";
 
@@ -77,7 +77,8 @@ export function expectedDate(b: Bill, h: History, risk: Risk, today: string): { 
   return { on: addDays(today, 7), reason: "reminder ke baad ek hafte mein" };
 }
 
-async function histories(db: Db, workspace: Workspace, today: string): Promise<Map<string, History>> {
+async function histories(db: Db, today: string): Promise<Map<string, History>> {
+  const workspace = tenantId();
   const out = new Map<string, History>();
   const of = (id: string) => out.get(id) ?? out.set(id, { paid: 0, avgLate: 0, brokenPromises: 0 }).get(id)!;
   const paid = await db.select({ customer: invoices.customerId, dueOn: invoices.dueOn, paidOn: invoices.paidOn }).from(invoices).where(and(eq(invoices.workspace, workspace), isNotNull(invoices.paidOn)));
@@ -97,12 +98,13 @@ async function histories(db: Db, workspace: Workspace, today: string): Promise<M
 
 const PAUSED: Record<string, string> = { owner: "Aapne reminder band kiye", paid_claim: "Payment ka daava, aapke jawab ka intezaar", needs_time: "Samay maanga, plan aapke saamne", unclear: "Jawab saaf nahi, aapse poocha" };
 
-export async function getHome(db: Db, now = new Date(), workspace: Workspace = "owner"): Promise<HomeData> {
+export async function getHome(db: Db, now = new Date()): Promise<HomeData> {
+  const workspace = tenantId();
   const today = dayKey(now);
   const monthEnd = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).toISOString().slice(0, 10);
-  const settings = await getSettings(db, workspace);
-  const open = await openBills(db, workspace);
-  const history = await histories(db, workspace, today);
+  const settings = await getSettings(db);
+  const open = await openBills(db);
+  const history = await histories(db, today);
 
   const overdue = AGES.map((a) => ({ label: a.label, inr: 0, count: 0 }));
   const bills: ExpectedBill[] = [];
@@ -134,7 +136,7 @@ export async function getHome(db: Db, now = new Date(), workspace: Workspace = "
       .map((b) => ({ invoiceId: b.inv.id, client: b.customer.name, leftInr: leftInr(b.inv), followUpToday: b.inv.promisedOn! < today })),
     expectedThisMonthInr: sum(bills.filter((b) => b.expectedOn && b.expectedOn <= monthEnd)),
     bills: bills.sort((a, b) => (a.expectedOn ?? "9999").localeCompare(b.expectedOn ?? "9999")),
-    decisions: (await openDecisions(db, workspace)).map((d) => ({ id: d.id, kind: d.kind, title: d.title, detail: d.detail, payload: d.payload, invoiceId: d.invoiceId, at: d.createdAt.toISOString() })),
+    decisions: (await openDecisions(db)).map((d) => ({ id: d.id, kind: d.kind, title: d.title, detail: d.detail, payload: d.payload, invoiceId: d.invoiceId, at: d.createdAt.toISOString() })),
     paused: open.flatMap((b) => {
       const why = b.customer.pauseReason ? (b.customer.pauseReason === "dispute" ? "Vivaad chal raha hai" : "Customer naraz, messages band") : b.inv.pauseReason === "promise" && b.inv.promisedOn ? `${day(b.inv.promisedOn)} ka wada` : PAUSED[b.inv.pauseReason ?? ""];
       return why ? [{ invoiceId: b.inv.id, client: b.customer.name, why }] : [];

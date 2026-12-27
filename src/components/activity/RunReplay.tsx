@@ -6,6 +6,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { RunTimeline } from "@/components/command/RunTimeline";
 import type { RunEvent } from "@/lib/events";
 import { initialRunState, runReducer } from "@/lib/run-reducer";
+import { useT } from "@/lib/i18n/client";
 
 /** Real gaps between events, squeezed so a two-minute run replays in a few seconds. */
 const MIN_GAP_MS = 90;
@@ -16,6 +17,7 @@ const MAX_GAP_MS = 650;
  * so the owner sees the steps arrive in order. Reduced motion shows everything at once.
  */
 export function RunReplay({ events }: { events: RunEvent[] }) {
+  const t = useT();
   const reduce = useReducedMotion();
   const [run, dispatch] = useReducer(runReducer, initialRunState);
   const [playing, setPlaying] = useState(false);
@@ -66,7 +68,7 @@ export function RunReplay({ events }: { events: RunEvent[] }) {
 
   return (
     <div>
-      <RunTimeline view={run.view} playing={playing} canReplay onReplay={play} label="Purana run, dobara" />
+      <RunTimeline view={run.view} playing={playing} canReplay onReplay={play} label={t("Purana run, dobara")} />
       {playing ? (
         <div className="after-margin mt-3">
           <button
@@ -75,7 +77,7 @@ export function RunReplay({ events }: { events: RunEvent[] }) {
             className="inline-flex items-center gap-1.5 rounded px-1 text-[13px] font-semibold text-bahi-ink underline-offset-4 hover:underline"
           >
             <FastForwardIcon size={14} weight="fill" aria-hidden />
-            Seedha poora dikhao
+            {t("Seedha poora dikhao")}
           </button>
         </div>
       ) : null}

@@ -5,6 +5,7 @@ import path from "node:path";
 import { z } from "zod";
 import type { Integration, RunEvent } from "../events";
 import { toolById } from "../swytch/tools";
+import { tenantId } from "../tenant";
 import { getApprovalStore, type ApprovalRecord } from "./approvals";
 import { isApprovalGate } from "./policies";
 
@@ -19,7 +20,8 @@ import { isApprovalGate } from "./policies";
  *   attempts; a policy block has outcome "policy_violation" and no network entries (the
  *   provider was never called). Retries = exec attempts - 1, only when Swytchcode shows them.
  *   Records also hold request args (can contain emails): Bahi never reads them into the UI.
- * - data/runs.json (Bahi run events) and data/approvals.json (Bahi approval desk).
+ * - the runs and approvals tables (Bahi run events and approval desk).
+ * Only lines with the current shop's tenant_id are read.
  */
 
 export type AuditDecision = "allowed" | "approval" | "blocked" | "failed";
@@ -54,6 +56,8 @@ const ExecRecordSchema = z
     duration_ms: z.number().optional(),
     policy_decision: z.string().optional(),
     policy_id: z.string().optional(),
+    tenant_id: z.string().optional(),
+    error_category: z.string().optional(),
     network: z.array(NetworkSchema).optional(),
   })
   .loose();
@@ -64,7 +68,7 @@ function integrationOf(tool: string): Integration | null {
 }
 
 /** Parse execution-log lines (pure; exported for tests). */
-export function parseExecLines(text: string, project: string | null): AuditRow[] {
+export function parseExecLines(text: string, project: string | null, shopId: string): AuditRow[] {
   const rows: AuditRow[] = [];
   for (const line of text.split(/\r?\n/)) {
     if (!line.trim()) continue;
@@ -76,7 +80,9 @@ export function parseExecLines(text: string, project: string | null): AuditRow[]
     } catch {
       continue;
     }
-    if (!rec.tool || (project && rec.project && rec.project !== project)) continue;
+    if (!rec.tool || rec.tenant_id !== shopId || (project && rec.project && rec.project !== project)) continue;
+    // An unconnected account is logged twice; this line has no more to say than the other.
+    if (rec.error_category === "tenant_not_connected") continue;
     const attempts = (rec.network ?? []).filter((n) => (n.category ?? "exec") === "exec");
     const last = attempts.at(-1);
     let decision: AuditDecision;
@@ -237,18 +243,21 @@ export function deskRows(approvals: ApprovalRecord[]): AuditRow[] {
   }));
 }
 
-async function readExecLog(project: string, maxFiles = 3): Promise<AuditRow[]> {
+/** One file per UTC day. */
+export const AUDIT_DAYS = 7;
+
+async function readExecLog(project: string, shopId: string): Promise<AuditRow[]> {
   const dir = path.join(homedir(), ".swytchcode", "audit");
   let files: string[];
   try {
-    files = (await readdir(dir)).filter((f) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f)).sort().slice(-maxFiles);
+    files = (await readdir(dir)).filter((f) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f)).sort().slice(-AUDIT_DAYS);
   } catch {
     return [];
   }
   const rows: AuditRow[] = [];
   for (const f of files) {
     try {
-      rows.push(...parseExecLines(await readFile(path.join(dir, f), "utf8"), project));
+      rows.push(...parseExecLines(await readFile(path.join(dir, f), "utf8"), project, shopId));
     } catch {
       // unreadable file: skip
     }
@@ -271,8 +280,9 @@ export async function loadAudit(opts: {
   /** false = leave Swytchcode's own logs out (the public demo never shows the owner's audit). */
   swytchcode?: boolean;
 }): Promise<AuditData> {
+  const since = new Date(Date.now() - AUDIT_DAYS * 86_400_000).toISOString();
   const project = path.basename(opts.projectDir);
-  const exec = opts.swytchcode === false ? [] : await readExecLog(project);
+  const exec = opts.swytchcode === false ? [] : await readExecLog(project, tenantId());
   let policyRows: AuditRow[] = [];
   let note: string | null = null;
   if (opts.policyCli && opts.swytchcode !== false) {
@@ -287,6 +297,6 @@ export async function loadAudit(opts: {
   const swy = [...exec, ...policyRows.filter((r) => !execIds.has(r.id))];
   const merged = mergeAudit(swy, runCalls(opts.runs));
   const desk = deskRows(await getApprovalStore().list().catch(() => []));
-  const rows = [...merged, ...desk].sort((a, b) => b.ts.localeCompare(a.ts)).slice(0, opts.limit ?? 300);
+  const rows = [...merged, ...desk].filter((r) => r.ts >= since).sort((a, b) => b.ts.localeCompare(a.ts)).slice(0, opts.limit ?? 300);
   return { rows, swytchcodeAvailable: exec.length + policyRows.length > 0, note };
 }

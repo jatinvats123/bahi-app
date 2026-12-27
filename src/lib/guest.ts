@@ -1,5 +1,5 @@
 import "server-only";
-import { createHmac, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { suspiciousSignals } from "./agent/untrusted";
 import { ensureLink } from "./billing/links";
@@ -16,7 +16,8 @@ import type { ScenarioId } from "./scenarios";
 import { addJob, getInvoiceRow, reserveInvoice, updateInvoice } from "./store/invoices";
 import type { ExecError } from "./swytch/errors";
 import { TOOLS } from "./swytch/tools";
-import { asTenant } from "./tenant";
+import { keyedHash } from "./auth/secret";
+import { asTenant, GUEST_SHOP } from "./tenant";
 
 /**
  * The visitor demo behind /live. Real Swytchcode calls with a Razorpay test key, but no free text:
@@ -66,7 +67,7 @@ export type Quota = { ok: true } | { ok: false; reason: "ip" | "day" };
 /** Count one run against the visitor's address and the whole day. Addresses are stored only as a keyed hash. */
 export async function takeGuestRun(db: Db, ip: string, action: GuestAction): Promise<Quota> {
   const env = getEnv();
-  const who = createHmac("sha256", env.OWNER_PASSWORD ?? "bahi-local").update(ip).digest("hex").slice(0, 24);
+  const who = keyedHash(ip).slice(0, 24);
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(7242002)`);
     const today = and(eq(events.type, "guest.run"), gt(events.createdAt, sql`now() - interval '24 hours'`));
@@ -120,7 +121,7 @@ function linkInput(row: { referenceId: string; amountPaise: number; currency: st
 }
 
 export function runGuest(action: GuestAction, amountInr: number, run: GuestRun): Promise<void> {
-  return asTenant({ workspace: "guest", db: run.db }, () => guestAction(action, amountInr, run));
+  return asTenant(GUEST_SHOP, () => guestAction(action, amountInr, run), run.db);
 }
 
 async function guestAction(action: GuestAction, amountInr: number, run: GuestRun): Promise<void> {
@@ -132,7 +133,7 @@ async function guestAction(action: GuestAction, amountInr: number, run: GuestRun
   const amount = action === "big" ? Math.round(env.APPROVAL_THRESHOLD_INR * 1.5) : amountInr;
   emit({ type: "run_started", command: `Demo Customer ko ${formatINR(amount)} ka payment link bhejo`, inputMode: "text", mode: io.mode });
   const today = istDateKey(new Date());
-  const { row } = await reserveInvoice(db, { client: guestClient(visitor), description: "Website redesign (demo)", amountInr: amount, issuedOn: today, dueOn: today, intentKey: `guest-${run.runId.replace(/^run_/, "")}`, workspace: "guest" });
+  const { row } = await reserveInvoice(db, { client: guestClient(visitor), description: "Website redesign (demo)", amountInr: amount, issuedOn: today, dueOn: today, intentKey: `guest-${run.runId.replace(/^run_/, "")}` });
   const callId = `g_${randomBytes(4).toString("hex")}`;
   const r = await ensureLink(io.razorpay, linkInput(row, visitor), { onEvent: emit, callId });
 
@@ -146,9 +147,9 @@ async function guestAction(action: GuestAction, amountInr: number, run: GuestRun
     const policyId = r.error.policyId ?? POLICY_IDS.linkApproval;
     const facts = { client: "Demo Customer", amountInr: amount, description: row.description };
     const channel = native ? "Swytchcode" : "is page par";
-    const a = await getApprovalStore().create({ runId: run.runId, callId, via: native ? "swytchcode" : "bahi", policyId, tool: TOOLS.razorpayCreateLink.id, ...facts, channel, explain: null, timeoutMs: native ? 2 * 3_600_000 : env.APPROVAL_TIMEOUT_SEC * 1000, swytchcodeRequestId: r.error.approvalRequestId ?? null, invoiceId: row.id, workspace: "guest" });
+    const a = await getApprovalStore().create({ runId: run.runId, callId, via: native ? "swytchcode" : "bahi", policyId, tool: TOOLS.razorpayCreateLink.id, ...facts, channel, explain: null, timeoutMs: native ? 2 * 3_600_000 : env.APPROVAL_TIMEOUT_SEC * 1000, swytchcodeRequestId: r.error.approvalRequestId ?? null, invoiceId: row.id });
     // Swytchcode runs an approved native call by itself; a job looks for the link it made.
-    if (native) await addJob(db, { workspace: "guest", kind: "native.check", key: `native:${row.id}`, payload: { invoiceId: row.id, approvalId: a.id, requestId: r.error.approvalRequestId ?? null }, runAt: new Date(Date.now() + 60_000) });
+    if (native) await addJob(db, { kind: "native.check", key: `native:${row.id}`, payload: { invoiceId: row.id, approvalId: a.id, requestId: r.error.approvalRequestId ?? null }, runAt: new Date(Date.now() + 60_000) });
     emit({ type: "approval", callId, status: "pending", channel, approvalId: a.id, via: a.via, policyId, ...facts, expiresAt: a.expiresAt });
     return finish(emit, `${formatINR(amount)} is above the limit, so nothing reached Razorpay. It waits for a person to approve.`);
   }
@@ -173,12 +174,12 @@ async function runTrick(emit: Emit, io: Integrations): Promise<void> {
 
 /** The visitor pressed Approve or Deny on their own large link. On approve the same call runs again, now stamped. */
 export function decideGuest(record: ApprovalRecord, decision: "approved" | "denied", run: GuestRun): Promise<{ ok: boolean; message: string }> {
-  return asTenant({ workspace: "guest", db: run.db }, () => settleGuest(record, decision, run));
+  return asTenant(GUEST_SHOP, () => settleGuest(record, decision, run), run.db);
 }
 
 async function settleGuest(record: ApprovalRecord, decision: "approved" | "denied", run: GuestRun): Promise<{ ok: boolean; message: string }> {
   const row = record.invoiceId ? await getInvoiceRow(run.db, record.invoiceId) : null;
-  if (!row || row.workspace !== "guest" || row.customerId !== guestCustomerId(run.visitor) || record.via !== "bahi") return { ok: false, message: "Approval not found." };
+  if (!row || row.customerId !== guestCustomerId(run.visitor) || record.via !== "bahi") return { ok: false, message: "Approval not found." };
   const d = await getApprovalStore().decide(record.id, decision, "Visitor (demo)");
   if (!d.ok) return { ok: false, message: d.reason === "expired" ? "This approval has expired." : "Already decided." };
   if (decision === "denied") {

@@ -1,5 +1,6 @@
 import "server-only";
 import { getEnv } from "./env";
+import { tenantId } from "./tenant";
 import type { Integration } from "./events";
 import type { Integrations } from "./integrations/types";
 import { failure, success, type Outcome } from "./integrations/result";
@@ -32,7 +33,6 @@ export interface IntegrationHealth {
 
 export interface SwytchcodeHealth {
   binaryFound: boolean;
-  transport: "cli" | "sdk";
   projectMode: "sandbox" | "production" | "unknown";
   toolsEnabled: number;
   toolsExpected: number;
@@ -50,7 +50,7 @@ export interface HealthReport {
 }
 
 /** Provider slugs as the swy CLI spells them (see its "run swytchcode auth connect Slack" hints). */
-export const PROVIDER_SLUG: Record<Integration, string> = { razorpay: "razorpay", paypal: "PayPal", gmail: "Gmail", slack: "Slack", notion: "Notion", twilio: "twilio --library whatsapp", jira: "Jira" };
+export const PROVIDER_SLUG: Record<Integration, string> = { razorpay: "razorpay", paypal: "PayPal", gmail: "Gmail", slack: "Slack", notion: "Notion", twilio: "twilio --library whatsapp", niyam: "niyam", jira: "Jira" };
 
 const SLOW_MS = 6000;
 
@@ -63,6 +63,7 @@ function classify(error: ExecError): HealthStatus {
 function hintFor(integration: Integration, error: ExecError): string {
   const slug = PROVIDER_SLUG[integration];
   switch (error.kind) {
+    case "not_connected":
     case "auth":
       return `${slug} connected nahi hai ya token expire ho gaya. Terminal mein neeche wala command chalao.`;
     case "not_found":
@@ -88,7 +89,7 @@ async function check(integration: Integration, what: string, run: () => Promise<
     r = { ok: false, error: { kind: "unknown", message: e instanceof Error ? e.message : String(e) }, ms: 0 };
   }
   const ms = Math.round(r.ms || performance.now() - started);
-  const base = { integration, ms, checkedAt: new Date().toISOString(), fixCommand: `swy auth connect ${PROVIDER_SLUG[integration]}` };
+  const base = { integration, ms, checkedAt: new Date().toISOString(), fixCommand: `swy auth connect ${PROVIDER_SLUG[integration]} --tenant ${tenantId()}` };
   if (r.ok) {
     const slow = ms > SLOW_MS;
     return { ...base, status: slow ? "degraded" : "ok", detail: `${what}: ${r.value}`, hint: slow ? "Jawab dheema hai." : "" };
@@ -146,7 +147,7 @@ export async function checkSwytchcode(): Promise<SwytchcodeHealth> {
   if (!rt.binary) problems.push("swytchcode binary not found. Install: npm install -g swytchcode, or set SWYTCHCODE_BIN.");
   if (toolsEnabled < ALL_TOOL_IDS.length) problems.push(`${ALL_TOOL_IDS.length - toolsEnabled} tool(s) not enabled in tooling.json. Run: npm run swytch:configure`);
   if (paypalProblem) problems.push(paypalProblem);
-  return { binaryFound: Boolean(rt.binary), transport: rt.transport, projectMode, toolsEnabled, toolsExpected: ALL_TOOL_IDS.length, paypalProblem, problems };
+  return { binaryFound: Boolean(rt.binary), projectMode, toolsEnabled, toolsExpected: ALL_TOOL_IDS.length, paypalProblem, problems };
 }
 
 export function overallStatus(checks: readonly IntegrationHealth[], swy: SwytchcodeHealth | null): HealthStatus {

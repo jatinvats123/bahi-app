@@ -259,9 +259,22 @@ function evaluate(run: Token[]): number | null {
   return Math.round(total);
 }
 
+/** Number words in Hindi script -> the spelling this parser knows. Unknown words stay as they are and are never guessed. */
+const HINDI: Record<string, string> = Object.fromEntries(
+  "एक ek|दो do|तीन teen|चार char|पांच paanch|पाँच paanch|छह chhe|छः chhe|छे chhe|सात saat|आठ aath|नौ nau|दस das|ग्यारह gyarah|बारह barah|तेरह terah|चौदह chaudah|पंद्रह pandrah|पन्द्रह pandrah|सोलह solah|सत्रह satrah|अठारह atharah|उन्नीस unnis|बीस bees|पच्चीस pachees|तीस tees|पैंतीस paintis|चालीस chalis|पैंतालीस paintalis|पचास pachas|साठ saath|सत्तर sattar|पचहत्तर pachhattar|अस्सी assi|नब्बे nabbe|सौ sau|हजार hazaar|हज़ार hazaar|हज़ार hazaar|लाख lakh|करोड़ crore|करोड़ crore|सवा sava|डेढ़ dedh|डेढ़ dedh|ढाई dhai|अढ़ाई dhai|साढ़े saadhe|साढ़े saadhe|पौने paune"
+    .split("|")
+    .map((p) => p.split(" ") as [string, string]),
+);
+
+/** "६ हज़ार" -> "6 hazaar". */
+function romanNumbers(text: string): string {
+  if (!/[\u0900-\u097F]/.test(text)) return text;
+  return text.replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966)).replace(/[\u0900-\u097F]+/g, (w) => HINDI[w] ?? w);
+}
+
 /** Every amount mentioned in the text, in order. "8 videos ke liye 32,000" -> [8, 32000]. */
 export function extractAmounts(text: string): number[] {
-  const tokens = tokenize(text);
+  const tokens = tokenize(romanNumbers(text));
   const out: number[] = [];
   let run: Token[] = [];
   const flush = () => {

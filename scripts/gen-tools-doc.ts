@@ -39,6 +39,7 @@ const CAPABILITY: Record<ToolKey, string> = {
   slackListChannels: "List channels (resolve channel ids)",
   slackJoinChannel: "Join a channel (before first post)",
   whatsappSend: "Send a WhatsApp message (text or approved template)",
+  niyamSearch: "check_gst_rules",
   notionSearch: "Search (find Bahi Ledger by title)",
   notionGetDatabase: "Get database (-> data source id)",
   notionGetDataSource: "Get data source schema",

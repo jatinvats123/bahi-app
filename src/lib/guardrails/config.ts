@@ -1,20 +1,33 @@
 import "server-only";
-import { getClientDirectory } from "../clients";
-import { getClients } from "../fixtures";
+import { eq } from "drizzle-orm";
+import type { Db } from "../db/client";
+import { customers, settings, shops } from "../db/schema";
 import { getEnv } from "../env";
-import type { GuardrailConfig } from "./policies";
+import { FIRST_SHOP, GUEST_SHOP, shopFromRows } from "../tenant";
+import type { GuardrailConfig, ShopRules } from "./policies";
 
-/** The guardrail settings for this install: env thresholds + the client directory's emails. */
-export function guardrailConfig(): GuardrailConfig {
+/**
+ * What the policy file is built from: every shop's limits and customer list. This and the visitor
+ * run count are the only reads across shops; the result goes to the kernel, never to a page.
+ */
+export async function guardrailConfig(db: Db): Promise<GuardrailConfig> {
   const env = getEnv();
+  const base = { approvalThresholdInr: env.APPROVAL_THRESHOLD_INR, refundBlockThresholdInr: env.REFUND_BLOCK_THRESHOLD_INR, inrPerUsd: env.DEMO_INR_PER_USD, allowedRecipients: [], allowedNumbers: [], approvalMode: env.APPROVAL_MODE };
+  const rows = await db.select().from(shops).leftJoin(settings, eq(settings.workspace, shops.id)).orderBy(shops.id);
+  const people = await db.select({ shop: customers.workspace, email: customers.email, paypal: customers.paypalEmail, phone: customers.phone }).from(customers).orderBy(customers.id);
+  const byShop = Map.groupBy(people, (p) => p.shop);
   return {
-    approvalThresholdInr: env.APPROVAL_THRESHOLD_INR,
-    refundBlockThresholdInr: env.REFUND_BLOCK_THRESHOLD_INR,
-    inrPerUsd: env.DEMO_INR_PER_USD,
-    // The directory (with data/clients.local.json overrides) plus the committed placeholder
-    // addresses, so mock mode and tests agree whether or not a local overrides file exists.
-    allowedRecipients: [...new Set([...getClientDirectory(), ...getClients()].map((c) => c.email.toLowerCase()))],
-    allowedNumbers: [...getClientDirectory().flatMap((c) => c.phone ?? []), ...(env.OWNER_WHATSAPP ? [env.OWNER_WHATSAPP] : [])],
-    approvalMode: env.APPROVAL_MODE,
+    ...base,
+    shops: rows.filter((r) => r.shops.id !== GUEST_SHOP).map((r): ShopRules => {
+      const s = shopFromRows(r.shops.id, r.shops, r.settings ?? undefined);
+      const mine = byShop.get(s.id) ?? [];
+      return {
+        id: s.id,
+        approvalThresholdInr: s.approvalThresholdInr,
+        refundBlockThresholdInr: s.refundBlockThresholdInr,
+        allowedRecipients: mine.flatMap((c) => [c.email, c.paypal ?? ""]).filter(Boolean),
+        allowedNumbers: [...mine.flatMap((c) => c.phone ?? []), ...(s.id === FIRST_SHOP && env.OWNER_WHATSAPP ? [env.OWNER_WHATSAPP] : [])],
+      };
+    }),
   };
 }

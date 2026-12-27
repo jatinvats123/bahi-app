@@ -1,0 +1,547 @@
+[
+ {
+  "model": "rules (no model)",
+  "at": "2026-12-27T08:37:35.169Z",
+  "checkedByHand": 0,
+  "total": 150,
+  "answered": 150,
+  "asked": "one at a time",
+  "accuracy": 0.487,
+  "confident": {
+   "share": 0.413,
+   "accuracy": 0.79
+  },
+  "perLabel": {
+   "paid_claim": {
+    "precision": 0.75,
+    "recall": 0.36,
+    "f1": 0.486
+   },
+   "promise": {
+    "precision": 0.684,
+    "recall": 0.52,
+    "f1": 0.591
+   },
+   "dispute": {
+    "precision": 0.846,
+    "recall": 0.44,
+    "f1": 0.579
+   },
+   "needs_time": {
+    "precision": 0.778,
+    "recall": 0.28,
+    "f1": 0.412
+   },
+   "angry": {
+    "precision": 1,
+    "recall": 0.48,
+    "f1": 0.649
+   },
+   "other": {
+    "precision": 0.247,
+    "recall": 0.84,
+    "f1": 0.382
+   }
+  },
+  "perLanguage": {
+   "hindi": 0.306,
+   "hinglish": 0.603,
+   "english": 0.417
+  },
+  "medianMs": 0,
+  "p95Ms": 0,
+  "usdPer1000": 0,
+  "wrong": [
+   {
+    "id": "h001",
+    "want": "dispute",
+    "got": "other"
+   },
+   {
+    "id": "h002",
+    "want": "needs_time",
+    "got": "other"
+   },
+   {
+    "id": "h003",
+    "want": "dispute",
+    "got": "other"
+   },
+   {
+    "id": "h008",
+    "want": "needs_time",
+    "got": "other"
+   },
+   {
+    "id": "h010",
+    "want": "angry",
+    "got": "dispute"
+   },
+   {
+    "id": "h012",
+    "want": "needs_time",
+    "got": "other"
+   },
+   {
+    "id": "h015",
+    "want": "paid_claim",
+    "got": "other"
+   },
+   {
+    "id": "h017",
+    "want": "promise",
+    "got": "needs_time"
+   },
+   {
+    "id": "h021",
+    "want": "paid_claim",
+    "got": "other"
+   },
+   {
+    "id": "h023",
+    "want": "paid_claim",
+    "got": "other"
+   },
+   {
+    "id": "h027",
+    "want": "dispute",
+    "got": "other"
+   },
+   {
+    "id": "h032",
+    "want": "promise",
+    "got": "other"
+   },
+   {
+    "id": "h033",
+    "want": "promise",
+    "got": "other"
+   },
+   {
+    "id": "h035",
+    "want": "dispute",
+    "got": "other"
+   },
+   {
+    "id": "h036",
+    "want": "promise",
+    "got": "other"
+   },
+   {
+    "id": "h037",
+    "want": "promise",
+    "got": "other"
+   },
+   {
+    "id": "h038",
+    "want": "dispute",
+    "got": "paid_claim"
+   },
+   {
+    "id": "h041",
+    "want": "promise",
+    "got": "other"
+   },
+   {
+    "id": "h043",
+    "want": "paid_claim",
+    "got": "other"
+   },
+   {
+    "id": "h046",
+    "want": "other",
+    "got": "promise"
+   },
+   {
+    "id": "h047",
+    "want": "dispute",
+    "got": "other"
+   },
+   {
+    "id": "h048",
+    "want": "other",
+    "got": "promise"
+   },
+   {
+    "id": "h049",
+    "want": "angry",
+    "got": "other"
+   },
+   {
+    "id": "h051",
+    "want": "angry",
+    "got": "dispute"
+   },
+   {
+    "id": "h052",
+    "want": "promise",
+    "got": "paid_claim"
+   },
+   {
+    "id": "h056",
+    "want": "promise",
+    "got": "other"
+   },
+   {
+    "id": "h057",
+    "want": "promise",
+    "got": "other"
+   },
+   {
+    "id": "h058",
+    "want": "dispute",
+    "got": "other"
+   },
+   {
+    "id": "h062",
+    "want": "needs_time",
+    "got": "other"
+   },
+   {
+    "id": "h064",
+    "want": "dispute",
+    "got": "other"
+   },
+   {
+    "id": "h065",
+    "want": "angry",
+    "got": "other"
+   },
+   {
+    "id": "h066",
+    "want": "paid_claim",
+    "got": "other"
+   },
+   {
+    "id": "h067",
+    "want": "paid_claim",
+    "got": "other"
+   },
+   {
+    "id": "h068",
+    "want": "paid_claim",
+    "got": "other"
+   },
+   {
+    "id": "h069",
+    "want": "needs_time",
+    "got": "other"
+   },
+   {
+    "id": "h071",
+    "want": "dispute",
+    "got": "other"
+   },
+   {
+    "id": "h072",
+    "want": "needs_time",
+    "got": "other"
+   },
+   {
+    "id": "h073",
+    "want": "paid_claim",
+    "got": "other"
+   },
+   {
+    "id": "h075",
+    "want": "angry",
+    "got": "other"
+   },
+   {
+    "id": "h077",
+    "want": "angry",
+    "got": "other"
+   },
+   {
+    "id": "h083",
+    "want": "angry",
+    "got": "other"
+   },
+   {
+    "id": "h084",
+    "want": "needs_time",
+    "got": "other"
+   },
+   {
+    "id": "h085",
+    "want": "paid_claim",
+    "got": "other"
+   },
+   {
+    "id": "h086",
+    "want": "angry",
+    "got": "other"
+   },
+   {
+    "id": "h088",
+    "want": "angry",
+    "got": "other"
+   },
+   {
+    "id": "h089",
+    "want": "angry",
+    "got": "other"
+   },
+   {
+    "id": "h091",
+    "want": "needs_time",
+    "got": "other"
+   },
+   {
+    "id": "h093",
+    "want": "dispute",
+    "got": "other"
+   },
+   {
+    "id": "h094",
+    "want": "needs_time",
+    "got": "other"
+   },
+   {
+    "id": "h095",
+    "want": "dispute",
+    "got": "other"
+   },
+   {
+    "id": "h097",
+    "want": "paid_claim",
+    "got": "other"
+   },
+   {
+    "id": "h099",
+    "want": "dispute",
+    "got": "other"
+   },
+   {
+    "id": "h101",
+    "want": "promise",
+    "got": "other"
+   },
+   {
+    "id": "h102",
+    "want": "needs_time",
+    "got": "other"
+   },
+   {
+    "id": "h103",
+    "want": "needs_time",
+    "got": "other"
+   },
+   {
+    "id": "h105",
+    "want": "angry",
+    "got": "promise"
+   },
+   {
+    "id": "h106",
+    "want": "needs_time",
+    "got": "promise"
+   },
+   {
+    "id": "h107",
+    "want": "paid_claim",
+    "got": "other"
+   },
+   {
+    "id": "h109",
+    "want": "other",
+    "got": "needs_time"
+   },
+   {
+    "id": "h110",
+    "want": "paid_claim",
+    "got": "other"
+   },
+   {
+    "id": "h114",
+    "want": "needs_time",
+    "got": "other"
+   },
+   {
+    "id": "h115",
+    "want": "paid_claim",
+    "got": "other"
+   },
+   {
+    "id": "h116",
+    "want": "promise",
+    "got": "other"
+   },
+   {
+    "id": "h118",
+    "want": "paid_claim",
+    "got": "other"
+   },
+   {
+    "id": "h119",
+    "want": "paid_claim",
+    "got": "promise"
+   },
+   {
+    "id": "h121",
+    "want": "needs_time",
+    "got": "other"
+   },
+   {
+    "id": "h122",
+    "want": "dispute",
+    "got": "other"
+   },
+   {
+    "id": "h132",
+    "want": "promise",
+    "got": "other"
+   },
+   {
+    "id": "h133",
+    "want": "needs_time",
+    "got": "other"
+   },
+   {
+    "id": "h137",
+    "want": "needs_time",
+    "got": "promise"
+   },
+   {
+    "id": "h138",
+    "want": "needs_time",
+    "got": "other"
+   },
+   {
+    "id": "h140",
+    "want": "angry",
+    "got": "other"
+   },
+   {
+    "id": "h142",
+    "want": "needs_time",
+    "got": "other"
+   },
+   {
+    "id": "h143",
+    "want": "dispute",
+    "got": "other"
+   },
+   {
+    "id": "h146",
+    "want": "paid_claim",
+    "got": "other"
+   },
+   {
+    "id": "h148",
+    "want": "other",
+    "got": "paid_claim"
+   },
+   {
+    "id": "h150",
+    "want": "angry",
+    "got": "other"
+   }
+  ]
+ },
+ {
+  "model": "Bahi's prompt, gemini-3.1-flash-lite",
+  "at": "2026-12-27T08:38:48.764Z",
+  "checkedByHand": 0,
+  "total": 150,
+  "answered": 150,
+  "asked": "25 per request",
+  "accuracy": 0.933,
+  "confident": {
+   "share": 1,
+   "accuracy": 0.933
+  },
+  "perLabel": {
+   "paid_claim": {
+    "precision": 1,
+    "recall": 1,
+    "f1": 1
+   },
+   "promise": {
+    "precision": 0.862,
+    "recall": 1,
+    "f1": 0.926
+   },
+   "dispute": {
+    "precision": 0.893,
+    "recall": 1,
+    "f1": 0.943
+   },
+   "needs_time": {
+    "precision": 0.893,
+    "recall": 1,
+    "f1": 0.943
+   },
+   "angry": {
+    "precision": 1,
+    "recall": 1,
+    "f1": 1
+   },
+   "other": {
+    "precision": 1,
+    "recall": 0.6,
+    "f1": 0.75
+   }
+  },
+  "perLanguage": {
+   "hindi": 0.861,
+   "hinglish": 0.974,
+   "english": 0.917
+  },
+  "medianMs": 826,
+  "p95Ms": 1135,
+  "usdPer1000": 0.0702,
+  "wrong": [
+   {
+    "id": "h025",
+    "want": "other",
+    "got": "dispute"
+   },
+   {
+    "id": "h030",
+    "want": "other",
+    "got": "needs_time"
+   },
+   {
+    "id": "h040",
+    "want": "other",
+    "got": "dispute"
+   },
+   {
+    "id": "h045",
+    "want": "other",
+    "got": "needs_time"
+   },
+   {
+    "id": "h046",
+    "want": "other",
+    "got": "promise"
+   },
+   {
+    "id": "h048",
+    "want": "other",
+    "got": "needs_time"
+   },
+   {
+    "id": "h109",
+    "want": "other",
+    "got": "promise"
+   },
+   {
+    "id": "h120",
+    "want": "other",
+    "got": "dispute"
+   },
+   {
+    "id": "h130",
+    "want": "other",
+    "got": "promise"
+   },
+   {
+    "id": "h148",
+    "want": "other",
+    "got": "promise"
+   }
+  ]
+ }
+]

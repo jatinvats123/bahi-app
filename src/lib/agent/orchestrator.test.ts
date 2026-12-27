@@ -9,6 +9,7 @@ import { recordFromEvents } from "../run-record";
 import { foldRunEvents } from "../run-reducer";
 import { clampWords, runAgent, summaryFromState } from "./orchestrator";
 import { createRunState } from "./tools";
+import { FIRST_SHOP, setShopForProcess } from "../tenant";
 
 const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } };
 
@@ -46,13 +47,14 @@ beforeEach(async () => {
   resetMockWorld(new Date("2026-09-25T06:00:00Z"));
   db ??= await openEmbedded();
   await reseedFixtures(db);
+  await setShopForProcess(FIRST_SHOP, db);
 }, 30_000);
 
 describe("runAgent", () => {
   it("streams S1 in order: every Swytchcode call, then speak and final", async () => {
     const seen: number[] = [];
     const r = await runAgent(
-      { text: "Sharma Traders ko website redesign ke liye 15,000 ka invoice bhejo", source: "text" },
+      { text: "Sharma Traders ko website redesign ke liye 15,000 ka invoice bhejo", source: "text", by: "owner" },
       { integrations: createIntegrations("mock"), db, model: scriptedS1(), onEvent: (e) => seen.push(e.seq) },
     );
     expect(seen).toEqual(r.events.map((_, i) => i + 1));
@@ -92,7 +94,7 @@ describe("runAgent", () => {
         throw new DOMException("aborted", "AbortError");
       },
     });
-    const r = await runAgent({ text: "Aaj ka hisaab batao", source: "text" }, { integrations: createIntegrations("mock"), db, model, signal: ctl.signal });
+    const r = await runAgent({ text: "Aaj ka hisaab batao", source: "text", by: "owner" }, { integrations: createIntegrations("mock"), db, model, signal: ctl.signal });
     const last = r.events.at(-1);
     expect(last).toMatchObject({ type: "error", recoverable: false });
     expect(foldRunEvents(r.events).status).toBe("failed");

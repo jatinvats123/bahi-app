@@ -8,6 +8,7 @@ import { findPii } from "./guardrails/pii";
 import { parseWebhook, validSignature } from "./integrations/razorpay/parse";
 import type { CreateLinkInput, PaymentLink, RazorpayAdapter } from "./integrations/types";
 import { applyPayment, getInvoice } from "./store/invoices";
+import { FIRST_SHOP, setShopForProcess } from "./tenant";
 
 const SECRET = "whsec_test";
 const sign = (body: string, secret = SECRET) => createHmac("sha256", secret).update(body).digest("hex");
@@ -29,6 +30,7 @@ let db: Db;
 beforeEach(async () => {
   db ??= await openEmbedded();
   await reseedFixtures(db, new Date("2026-09-25T06:00:00Z"));
+  await setShopForProcess(FIRST_SHOP, db);
 }, 30_000);
 
 describe("payments", () => {

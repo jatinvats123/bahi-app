@@ -6,46 +6,17 @@ import { getClients } from "./fixtures";
 import { ClientSchema, type Client } from "./ledger";
 
 /**
- * Client directory. fixtures/clients.json is committed with placeholder emails;
- * data/clients.local.json (gitignored) overrides real demo addresses by client id:
- *   [{ "id": "cl_sharma", "email": "you+sharma@gmail.com", "paypalEmail": "sb-xxx@personal.example.com" }]
+ * The client file of the install's first shop, read once when that shop is created
+ * (src/lib/db/first-shop.ts). After that the customers table is the only list.
+ * fixtures/clients.json has placeholder addresses; data/clients.local.json (gitignored) overrides
+ * them by client id: [{ "id": "cl_sharma", "email": "you+sharma@gmail.com", "phone": "+91..." }]
  */
-
 const LOCAL_FILE = path.join(process.cwd(), "data", "clients.local.json");
 const OverrideSchema = z.array(ClientSchema.partial().extend({ id: z.string() }));
 
-let cached: Client[] | undefined;
-
-export function getClientDirectory(): Client[] {
-  if (cached) return cached;
+export function clientFile(): Client[] {
   const base = getClients();
-  if (!existsSync(LOCAL_FILE)) return (cached = base);
+  if (!existsSync(LOCAL_FILE)) return base;
   const overrides = new Map(OverrideSchema.parse(JSON.parse(readFileSync(LOCAL_FILE, "utf8"))).map((o) => [o.id, o]));
-  cached = base.map((c) => {
-    const o = overrides.get(c.id);
-    return o ? ClientSchema.parse({ ...c, ...o }) : c;
-  });
-  return cached;
-}
-
-function norm(s: string): string {
-  return s
-    .toLowerCase()
-    .replace(/\b(ji|sahab|saab|bhai)\b/g, "")
-    .replace(/[^a-z0-9ऀ-ॿ ]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-/** Resolve a spoken or typed name ("Sharma ji ko") to a client. Longest alias match wins. */
-export function matchClient(clients: readonly Client[], text: string): Client | null {
-  const hay = ` ${norm(text)} `;
-  let best: { client: Client; len: number } | null = null;
-  for (const c of clients) {
-    for (const alias of [c.name, ...c.aliases]) {
-      const a = norm(alias);
-      if (a && hay.includes(` ${a} `) && (!best || a.length > best.len)) best = { client: c, len: a.length };
-    }
-  }
-  return best?.client ?? null;
+  return base.map((c) => ClientSchema.parse({ ...c, ...overrides.get(c.id) }));
 }

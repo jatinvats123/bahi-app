@@ -2,7 +2,7 @@ import "server-only";
 import { getSettings } from "../store/settings";
 import type { ExecError } from "../swytch/errors";
 import type { ToolDef } from "../swytch/tools";
-import { currentTenant } from "../tenant";
+import { tenantDb } from "../tenant";
 
 /** Policy id shown when the owner's emergency stop holds a call back. */
 export const STOP_ID = "bahi-emergency-stop";
@@ -15,15 +15,10 @@ export const STOP_ID = "bahi-emergency-stop";
 export async function stopProblem(def: Pick<ToolDef, "mutating"> | undefined): Promise<ExecError | null> {
   if (def && !def.mutating) return null;
   try {
-    const { workspace, db } = await currentTenant();
-    if (!(await getSettings(db, workspace)).stopped) return null;
+    if (!(await getSettings(tenantDb())).stopped) return null;
     return { kind: "policy_blocked", policyId: STOP_ID, message: "Emergency stop is on. Nothing is sent and no money moves until the owner starts Bahi again." };
   } catch (e) {
     console.error("[stop] the switch could not be read", e);
     return { kind: "policy_blocked", policyId: STOP_ID, message: "The emergency stop could not be read, so nothing was sent." };
   }
-}
-
-export function isStopped(e: ExecError): boolean {
-  return e.policyId === STOP_ID;
 }

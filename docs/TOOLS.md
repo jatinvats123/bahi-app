@@ -68,6 +68,12 @@ and query parameters; header inputs such as `Notion-Version` (default `2025-09-0
 | Create page (ledger row) (writes) | `notion.page.create` | `POST /v1/pages` | body? (required: parent, properties) | Parent is `{ type: "data_source_id", data_source_id }`. |
 | Update page properties (writes) | `notion.page.update` | `PATCH /v1/pages/{page_id}` | `page_id` (path); body? (required: cover, icon) |  |
 
+## niyam
+
+| Capability | Canonical id | Endpoint | Required inputs | Notes |
+| --- | --- | --- | --- | --- |
+| check_gst_rules | `niyam.circular.search` | `GET /search` | `q` (query) |  |
+
 ## Project-level quirks (swytchcode 2.23.5)
 
 - `tooling.json` mode `sandbox` routes every call to each integration's `sandbox_endpoint`, which is `http://localhost` for all five bundles. Bahi runs the project in `production` mode and pins PayPal to `https://api-m.sandbox.paypal.com` for both endpoints (`npm run swytch:configure -- --apply`). The runtime refuses any PayPal call whose endpoint is not the sandbox host.

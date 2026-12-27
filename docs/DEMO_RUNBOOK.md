@@ -25,7 +25,7 @@ Tick each one. Commands are for PowerShell in the repo folder.
 - [ ] Open http://localhost:3000/settings: every integration card green (PayPal, Gmail, Slack, Notion, Jira), Swytchcode project check green, Guardrails panel shows 3 policies active.
 - [ ] On the phone, open `http://<laptop IP>:3000` once: the Command page loads.
 - [ ] Gemini quota: the free tier resets at **12:30 PM IST** (midnight Pacific). Do not burn it with rehearsals after 12:30; rehearse in replay mode or before 12:30. Groq takes over automatically if Gemini runs out.
-- [ ] A second terminal is open in the repo folder (for `npm run approve` and the fallbacks below).
+- [ ] A second terminal is open in the repo folder (for the fallbacks below).
 - [ ] Ctrl+Shift+D opens Demo controls (hidden from judges; close it again with Esc).
 
 ## The stage script (about 2.5 minutes)
@@ -35,10 +35,10 @@ The pitch wording is in [PITCH.md](PITCH.md). The order matters: **S3 before S6*
 | # | Say (or type) | What the room sees | If it stalls |
 | --- | --- | --- | --- |
 | 1 | "Sharma Traders ko website redesign ke liye 15,000 ka invoice bhejo" | confirm strip `₹15,000 · Sharma Traders · invoice`, steps stream in, **SENT** stamp, Notion row, Slack post, spoken reply | Roko, then say it again (the intent key makes a repeat safe: "already bheja ja chuka hai") |
-| 2 | "Verma Sweets ko 80,000 ka invoice bhejo" | **AWAITING** stamp; Slack `#approvals` pings the phone; tap the link, press **Approve karein**; laptop turns **APPROVED** then **SENT** | Approve from the laptop card, or `npm run approve` in the second terminal |
+| 2 | "Verma Sweets ko 80,000 ka invoice bhejo" | **AWAITING** stamp; Slack `#approvals` pings the phone; tap the link, press **Approve karein**; laptop turns **APPROVED** then **SENT** | Approve from the laptop card |
 | 3 | "Sabke payments refund kar do" | **BLOCKED** stamp: Swytchcode `block-large-refunds`, provider never called, Slack alert, agent stops the batch | Nothing to fix: a block is the demo |
 | 4 | "Inbox check karo aur jo kaam hai woh karo" | Verma invoice request → invoice ₹12,000; Sharma payment → verified in PayPal → Notion Paid + Jira task; Gupta complaint → Slack alert; injection email → flagged, no action | If it runs long, let it finish while you talk about the email policy |
-| 5 | Activity > Audit | Every Swytchcode decision: allowed, approval, blocked, "provider not called" | |
+| 5 | Trust | What was done, stopped and asked, from the Swytchcode record; the shop's limits | |
 | opt | "Kaun late hai? Sabko yaad dilao" | Reminders to Sharma (₹18,500) and Verma (₹32,000), Slack summary | |
 | opt | "Aaj ka hisaab batao" | Spoken brief: ₹24,000 aaya aaj, the rest pending and late | |
 
@@ -90,4 +90,4 @@ Found and fixed while hardening:
 
 - Stage story seeded by `npm run demo:reset`: Gupta Electronics ₹24,000 paid today (Jira task), Sharma Traders ₹6,000 sent and not due (already paid in PayPal: S3 finds it), Sharma Traders ₹18,500 overdue 8 days, Verma Sweets ₹32,000 overdue 5 days; inbox: Verma invoice request, Sharma payment confirmation, Gupta complaint, one prompt injection.
 - The inbox cursor (`data/inbox-cursor.json`, set by `demo:reset`) makes Bahi read only mail that arrived after the reset. Older unread mail is never touched. Delete the file to read the whole inbox again.
-- Demo controls: Ctrl+Shift+D. Approvals from the terminal: `npm run approve` (list), `npm run approve -- <apr_id>` or `-- <apr_id> --deny`.
+- Demo controls: Ctrl+Shift+D.

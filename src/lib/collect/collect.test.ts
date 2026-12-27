@@ -11,6 +11,7 @@ import { setStopped } from "../store/settings";
 import { resolveDatePhrase } from "./dates";
 import { msmeDeadline, msmeInterest } from "./interest";
 import { queueReminder } from "./remind";
+import { FIRST_SHOP, setShopForProcess } from "../tenant";
 
 /** Friday 25 Sep 2026, 11:30 IST. Verma's bill is 5 days late, Sharma's was reminded 3 days ago. */
 const NOW = new Date("2026-09-25T06:00:00Z");
@@ -25,30 +26,31 @@ beforeEach(async () => {
   resetMockWorld(NOW);
   db ??= await openEmbedded();
   await reseedFixtures(db, NOW);
+  await setShopForProcess(FIRST_SHOP, db);
 }, 30_000);
 
 describe("collections agent", () => {
   it("the stop switch holds a queued send, also when pressed mid-job, and it goes out after the restart", async () => {
-    await queueReminder(db, "owner", { invoiceId: VERMA, kind: "polite" }, NOW);
-    await setStopped(db, "owner", true, "test");
+    await queueReminder(db, { invoiceId: VERMA, kind: "polite" }, NOW);
+    await setStopped(db, true, "test");
     await runDueJobs(db, io, NOW);
     expect(mockWorld().sent).toHaveLength(0);
     expect((await reminderJobs())[0]).toMatchObject({ status: "queued", attempts: 0 });
 
     // Pressed between the last check of the bill and the send itself.
-    await setStopped(db, "owner", false, "test");
-    const pressed = { ...io, razorpay: { ...io.razorpay, getLink: async (id: string) => (await setStopped(db, "owner", true, "test"), io.razorpay.getLink(id)) } };
+    await setStopped(db, false, "test");
+    const pressed = { ...io, razorpay: { ...io.razorpay, getLink: async (id: string) => (await setStopped(db, true, "test"), io.razorpay.getLink(id)) } };
     await runDueJobs(db, pressed, NOW);
     expect(mockWorld().sent).toHaveLength(0);
     expect((await reminderJobs())[0]).toMatchObject({ status: "queued", attempts: 0 });
 
-    await setStopped(db, "owner", false, "test");
+    await setStopped(db, false, "test");
     await runDueJobs(db, io, NOW);
     expect(toVerma()).toHaveLength(1);
   });
 
   it("sends no reminder when the bill was paid after it was queued", async () => {
-    await queueReminder(db, "owner", { invoiceId: VERMA, kind: "polite" }, NOW);
+    await queueReminder(db, { invoiceId: VERMA, kind: "polite" }, NOW);
     await markPaidByOwner(db, VERMA, NOW);
     await runDueJobs(db, io, NOW);
     expect(toVerma()).toHaveLength(0);
@@ -86,8 +88,8 @@ describe("collections agent", () => {
   });
 
   it("queues and sends the same reminder once, however often it is planned", async () => {
-    const first = await queueReminder(db, "owner", { invoiceId: VERMA, kind: "polite" }, NOW);
-    const again = await queueReminder(db, "owner", { invoiceId: VERMA, kind: "polite" }, NOW);
+    const first = await queueReminder(db, { invoiceId: VERMA, kind: "polite" }, NOW);
+    const again = await queueReminder(db, { invoiceId: VERMA, kind: "polite" }, NOW);
     expect([first.queued, again.queued]).toEqual([true, false]);
     await runDueJobs(db, io, NOW);
     await runDueJobs(db, io, NOW);

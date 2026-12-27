@@ -1,6 +1,6 @@
 import "server-only";
 import type { Db } from "../db/client";
-import { getEnv } from "../env";
+import { currentShop } from "../tenant";
 import { formatDateIST, formatINR } from "../format";
 import { getSettings } from "../store/settings";
 import { paymentsOf } from "../store/invoices";
@@ -27,7 +27,7 @@ const day = (key: string) => formatDateIST(`${key}T12:00:00+05:30`, { year: true
 
 export async function interestFor(db: Db, bill: Bill, asOf: string): Promise<InterestView> {
   const { inv } = bill;
-  const s = await getSettings(db, inv.workspace as "owner" | "guest");
+  const s = await getSettings(db);
   if (!s.msmeConfirmedAt) return { on: false, reason: "not_eligible" };
   if (s.bankRateConfirmed !== bankRateVersion()) return { on: false, reason: "rate_not_confirmed" };
   if (inv.currency !== "INR") return { on: false, reason: "not_inr" };
@@ -47,7 +47,7 @@ export async function buildNotice(db: Db, invoiceId: string, now = new Date()): 
   const asOf = dayKey(now);
   const interest = await interestFor(db, bill, asOf);
   const principalInr = leftInr(inv);
-  const business = getEnv().BUSINESS_NAME;
+  const business = currentShop().name;
   const lines = [
     "NOTICE OF OVERDUE PAYMENT",
     `Date: ${day(asOf)}`,

@@ -1,9 +1,13 @@
 # Bahi guardrails
 
 Every action runs through Swytchcode, and its policies are checked before any network call. They are generated from
-`src/lib/guardrails/policies.ts` (version 2, timezone Asia/Kolkata). After changing a limit or a client run
-`npm run policies:sync`, which writes `.swytchcode/integrations/policies.json` and runs `swy policy validate`. Never edit
-that file by hand. [`policies.public.json`](policies.public.json) is the same file built from placeholder clients.
+[`policies/india-smb`](../policies/india-smb/README.md) (version 2, timezone Asia/Kolkata), which others can reuse. Bahi writes
+`.swytchcode/integrations/policies.json` again whenever a shop changes a limit or a customer, checks it with `swy policy validate`, and
+puts the old file back if Swytchcode would not accept the new one. `npm run policies:sync` does the same by hand.
+
+Every shop has its own part of the file through `$tenant`: its own approval and refund limits (Trust page, owner only, never above
+₹2,00,000 and ₹25,000) and its own customers. A customer of one shop is a stranger to every other shop. The daily refund cap and the
+repeat rule count per shop.
 
 | Policy | Stops |
 | --- | --- |
@@ -15,7 +19,8 @@ that file by hand. [`policies.public.json`](policies.public.json) is the same fi
 | `block-card-numbers-outgoing` | A card number in a link, refund note, Slack message or Notion row |
 | `invoice-approval-over-threshold` | A PayPal invoice above 50,000 without approval |
 | `block-large-refunds` | A PayPal refund above 10,000, or a full one |
-| `email-known-clients-only` | Email to anyone who is not a client |
+| `email-known-clients-only` | Email to anyone who is not a customer of that shop |
+| `whatsapp-known-numbers-only` | WhatsApp to a number that is not in that shop's list |
 
 ## Checked in Bahi's code as well
 

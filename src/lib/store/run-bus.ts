@@ -1,5 +1,6 @@
 import "server-only";
 import type { RunEvent } from "../events";
+import { tenantId } from "../tenant";
 
 /**
  * Live runs in this server process. A run keeps going when the browser disconnects (it may be
@@ -11,6 +12,7 @@ type Listener = (event: RunEvent | null) => void;
 
 interface LiveRun {
   runId: string;
+  shopId: string;
   events: RunEvent[];
   listeners: Set<Listener>;
   done: boolean;
@@ -22,9 +24,14 @@ const KEEP_FINISHED_MS = 60_000;
 
 function createRunBus() {
   const runs = new Map<string, LiveRun>();
+  /** Another shop's run id finds nothing. */
+  const mine = (runId: string) => {
+    const run = runs.get(runId);
+    return run?.shopId === tenantId() ? run : undefined;
+  };
   return {
     start(runId: string, abort: AbortController): void {
-      runs.set(runId, { runId, events: [], listeners: new Set(), done: false, abort, startedAt: Date.now() });
+      runs.set(runId, { runId, shopId: tenantId(), events: [], listeners: new Set(), done: false, abort, startedAt: Date.now() });
     },
     publish(runId: string, event: RunEvent): void {
       const run = runs.get(runId);
@@ -42,19 +49,19 @@ function createRunBus() {
     },
     /** Events so far plus a subscription for the rest; null when the run is not live here. */
     tail(runId: string, listener: Listener): { events: RunEvent[]; done: boolean; unsubscribe: () => void } | null {
-      const run = runs.get(runId);
+      const run = mine(runId);
       if (!run) return null;
       if (!run.done) run.listeners.add(listener);
       return { events: [...run.events], done: run.done, unsubscribe: () => run.listeners.delete(listener) };
     },
     stop(runId: string): boolean {
-      const run = runs.get(runId);
+      const run = mine(runId);
       if (!run || run.done) return false;
       run.abort.abort(new Error("owner stopped the run"));
       return true;
     },
     live(): { runId: string; startedAt: number }[] {
-      return [...runs.values()].filter((r) => !r.done).map((r) => ({ runId: r.runId, startedAt: r.startedAt }));
+      return [...runs.values()].filter((r) => !r.done && r.shopId === tenantId()).map((r) => ({ runId: r.runId, startedAt: r.startedAt }));
     },
   };
 }

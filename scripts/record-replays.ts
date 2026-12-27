@@ -1,5 +1,5 @@
 /**
- * Turn real live runs from data/runs.json into replay recordings (fixtures/runs/*.ndjson + index.json).
+ * Turn real live runs from the run history into replay recordings (fixtures/runs/*.ndjson + index.json).
  *
  *   npm run record:replays              pick the newest live run that fits each scenario
  *   npm run record:replays -- --S3 run_x  use a specific run for a scenario
@@ -12,13 +12,12 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { flag, loadLocalEnv, table } from "./lib/env";
+import { flag, loadLocalEnv, table, openFirstShop } from "./lib/env";
 
 loadLocalEnv();
 
 async function main() {
-  const [{ RunRecordSchema }, { foldRunEvents }, rec, { SCENARIO_IDS }] = await Promise.all([
-    import("../src/lib/run-record"),
+  const [{ foldRunEvents }, rec, { SCENARIO_IDS }] = await Promise.all([
     import("../src/lib/run-reducer"),
     import("../src/lib/replay/recording"),
     import("../src/lib/scenarios"),
@@ -27,9 +26,9 @@ async function main() {
   type ScenarioId = import("../src/lib/scenarios").ScenarioId;
 
   const root = process.cwd();
-  const runs: RunRecord[] = (JSON.parse(readFileSync(path.join(root, "data", "runs.json"), "utf8")) as { runs: unknown[] }).runs.map((r) =>
-    RunRecordSchema.parse(r),
-  );
+  await openFirstShop();
+  const { listRuns } = await import("../src/lib/store/runs");
+  const runs: RunRecord[] = await listRuns();
 
   const has = (r: RunRecord, pred: (e: RunRecord["events"][number]) => boolean) => r.events.some(pred);
   const okTool = (r: RunRecord, tool: string) => {

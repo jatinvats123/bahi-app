@@ -8,6 +8,7 @@ import { gmailSendBody } from "../gmail/parse";
 import { invoiceCreateBody, refundBody } from "../paypal/body";
 import { linkCreateBody, linkRefundBody } from "../razorpay/parse";
 import { messageBody } from "../twilio/parse";
+import { currentShop } from "../../tenant";
 import { mockCall, mockWorld, nextId } from "./world";
 
 function currency() {
@@ -69,7 +70,7 @@ export function createPaypalMock(): PaypalAdapter {
         };
         mockWorld().invoices.set(id, inv);
         return success(inv);
-      }, { body: invoiceCreateBody(input, { cfg: currency(), businessName: getEnv().BUSINESS_NAME, merchantEmail: getEnv().PAYPAL_MERCHANT_EMAIL }) }),
+      }, { body: invoiceCreateBody(input, { cfg: currency(), businessName: currentShop().name, merchantEmail: getEnv().PAYPAL_MERCHANT_EMAIL }) }),
     sendInvoice: (invoiceId, _opts, ctx) =>
       mockCall("paypalSendInvoice", ctx, invoiceId, () => {
         const inv = mockWorld().invoices.get(invoiceId);
@@ -186,12 +187,9 @@ export function createSlackMock(): SlackAdapter {
     });
   return {
     resolveChannel: (name, ctx) => mockCall("slackListChannels", ctx, `#${name}`, () => success({ id: channelId(name.replace(/^#/, "")), name: name.replace(/^#/, "") })),
-    postOps: (text, ctx) => post(getEnv().SLACK_OPS_CHANNEL, text, ctx),
-    postAlert: (text, ctx) => {
-      const env = getEnv();
-      return post(env.SLACK_ALERTS_CHANNEL ?? env.SLACK_OPS_CHANNEL, text, ctx, "alert");
-    },
-    postApproval: (text, ctx) => post(getEnv().SLACK_APPROVALS_CHANNEL, text, ctx, "approval"),
+    postOps: (text, ctx) => post(currentShop().slackOps, text, ctx),
+    postAlert: (text, ctx) => post(currentShop().slackAlerts, text, ctx, "alert"),
+    postApproval: (text, ctx) => post(currentShop().slackApprovals, text, ctx, "approval"),
   };
 }
 

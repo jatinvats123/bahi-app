@@ -1,13 +1,15 @@
 import "server-only";
 import { getEnv } from "../../env";
+import { FIRST_SHOP, tenantId } from "../../tenant";
 import { liveCall } from "../live-call";
 import { failure, success } from "../result";
 import type { WhatsappAdapter } from "../types";
 import { MessageRawSchema, messageBody } from "./parse";
 
-/** Env still needed before WhatsApp works. Empty = ready. */
+/** Env still needed before WhatsApp works. Empty = ready. The number belongs to the first shop; others use email. */
 export function whatsappMissing(): string[] {
   const env = getEnv();
+  if (tenantId() !== FIRST_SHOP) return ["a WhatsApp number of this shop"];
   return (["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_WHATSAPP_FROM"] as const).filter((k) => !env[k]);
 }
 

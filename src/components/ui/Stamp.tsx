@@ -27,8 +27,6 @@ const SIZE = {
   lg: "px-3.5 py-2 text-[15px] tracking-[0.18em]",
 } as const;
 
-export const STAMP_LABEL = LABEL;
-
 /**
  * Rubber stamp. Slams in (scale 1.4 -> 1, settle at -6deg, ink blur settles) whenever
  * `kind` changes. Static under prefers-reduced-motion or when animate=false.

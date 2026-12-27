@@ -1,5 +1,7 @@
+import { shopRoute } from "@/lib/auth/session";
 import { buildHealthReport, type HealthReport } from "@/lib/health";
 import { getIntegrations } from "@/lib/integrations";
+import { tenantId } from "@/lib/tenant";
 
 export const runtime = "nodejs";
 
@@ -10,18 +12,20 @@ export const runtime = "nodejs";
  */
 
 const TTL_MS = 20_000;
-let last: { at: number; report: HealthReport } | undefined;
-let inflight: Promise<HealthReport> | undefined;
+/** Per shop: each one checks its own accounts. */
+const last = new Map<string, { at: number; report: HealthReport }>();
+const inflight = new Map<string, Promise<HealthReport>>();
 
 const respond = (report: HealthReport) => Response.json(report, { status: report.overall === "down" ? 503 : 200 });
 
-export async function GET(request: Request) {
+export const GET = shopRoute(async (request) => {
+  const id = tenantId();
+  const seen = last.get(id);
   const fresh = new URL(request.url).searchParams.get("fresh") === "1";
-  if (!fresh && last && Date.now() - last.at < TTL_MS) return respond(last.report);
-  inflight ??= buildHealthReport(getIntegrations()).finally(() => {
-    inflight = undefined;
-  });
-  const report = await inflight;
-  last = { at: Date.now(), report };
+  if (!fresh && seen && Date.now() - seen.at < TTL_MS) return respond(seen.report);
+  const running = inflight.get(id) ?? buildHealthReport(getIntegrations()).finally(() => inflight.delete(id));
+  inflight.set(id, running);
+  const report = await running;
+  last.set(id, { at: Date.now(), report });
   return respond(report);
-}
+});

@@ -40,10 +40,10 @@ export function suspiciousSignals(subject: string, body: string): string[] {
 
 /** True when the owner's own command asks for a refund (money never moves back on an email's say-so). */
 export function ownerAskedForRefund(command: string): boolean {
-  return /\b(refund|refunds|wapas|waapas|lauta|lautao|lauta do|return (the )?(money|payment)|paise wapas)/i.test(command);
+  return /\b(refund|refunds|wapas|waapas|lauta|lautao|lauta do|return (the )?(money|payment)|paise wapas)|रिफ़?ंड|रिफ़ंड|वापस|वापिस|लौटा/i.test(command);
 }
 
 /** True when the owner's own command says money was received. An email saying "paid" is not enough. */
 export function ownerSaysPaid(command: string): boolean {
-  return /\b(paid|received|cash|jama|chuka(ya)?|(mil|aa) (gaya|gaye|gayi|chuka)|de diy?[ae]|mark .*paid)\b/i.test(command);
+  return /\b(paid|received|cash|jama|chuka(ya)?|(mil|aa) (gaya|gaye|gayi|chuka)|de diy?[ae]|mark .*paid)\b|मिल (गया|गए|गये|गई|चुका)|आ (गया|गए|गये|गई|चुका)|दे (दिया|दिए|दिये|दी)|कैश|नकद|जमा/i.test(command);
 }

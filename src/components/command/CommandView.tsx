@@ -23,6 +23,7 @@ import { RightRail, type BriefState } from "./RightRail";
 import { RunTimeline } from "./RunTimeline";
 import { useRun } from "./useRun";
 import { VoiceConfirm } from "./VoiceConfirm";
+import { Rich, useT } from "@/lib/i18n/client";
 
 interface BriefResponse extends Hisaab {
   asOf: string;
@@ -64,24 +65,21 @@ function pushHistory(text: string) {
 // ---------------------------------------------------------------- greeting
 
 function Greeting({ businessName, brief }: { businessName: string; brief: BriefState }) {
+  const t = useT();
   return (
     <div className="text-[13.5px] text-ink-soft">
-      <p className="font-semibold text-ink-soft">Namaste, {businessName}</p>
+      <p className="font-semibold text-ink-soft">{t("Namaste, {name}", { name: businessName })}</p>
       <div className="mt-0.5 min-h-[20px]" aria-live="polite">
         {brief.status === "ready" ? (
           <p data-testid="greeting-hisaab">
-            Aaj <span className="num font-semibold text-ink">{formatINR(brief.hisaab.toReceive)}</span> aana baaki hai
-            {brief.hisaab.overdue > 0 ? (
-              <>
-                , <span className="num font-semibold text-blocked-ink">{formatINR(brief.hisaab.overdue)}</span> late
-              </>
-            ) : null}
-            {brief.hisaab.receivedToday > 0 ? (
-              <>
-                , aaj <span className="num font-semibold text-paid-ink">{formatINR(brief.hisaab.receivedToday)}</span> aaya
-              </>
-            ) : null}
-            .
+            <Rich
+              text={brief.hisaab.overdue > 0 ? (brief.hisaab.receivedToday > 0 ? "Aaj {due} aana baaki hai, {late} late, aaj {got} aaya." : "Aaj {due} aana baaki hai, {late} late.") : brief.hisaab.receivedToday > 0 ? "Aaj {due} aana baaki hai, aaj {got} aaya." : "Aaj {due} aana baaki hai."}
+              parts={{
+                due: <span className="num font-semibold text-ink">{formatINR(brief.hisaab.toReceive)}</span>,
+                late: <span className="num font-semibold text-blocked-ink">{formatINR(brief.hisaab.overdue)}</span>,
+                got: <span className="num font-semibold text-paid-ink">{formatINR(brief.hisaab.receivedToday)}</span>,
+              }}
+            />
           </p>
         ) : brief.status === "loading" ? (
           <Skeleton className="mt-1 h-3.5 w-64 max-w-full" />
@@ -102,13 +100,17 @@ export function CommandView({
   approvalThresholdInr,
   approvalsChannel,
   clients,
+  role,
 }: {
   businessName: string;
   approvalThresholdInr: number;
   approvalsChannel: string;
   /** Names and aliases only (for the voice confirm strip). */
   clients: ClientName[];
+  /** Staff see approvals but cannot decide them. */
+  role: "owner" | "staff";
 }) {
+  const t = useT();
   const [input, setInput] = useState("");
   const [brief, setBrief] = useState<BriefState>({ status: "loading" });
   const [refreshing, setRefreshing] = useState(false);
@@ -126,10 +128,10 @@ export function CommandView({
       setBrief((prev) => (next.status === "error" && prev.status === "ready" ? prev : next));
       setRefreshing(false);
       if (next.status === "error") {
-        toast.show({ tone: "error", title: "Hisaab padh nahi paaye", body: next.message, action: { label: "Dobara padho", onClick: () => retryBrief.current() } });
+        toast.show({ tone: "error", title: t("Hisaab padh nahi paaye"), body: next.message, action: { label: t("Dobara padho"), onClick: () => retryBrief.current() } });
       }
     },
-    [toast],
+    [toast, t],
   );
 
   useEffect(() => {
@@ -143,13 +145,13 @@ export function CommandView({
       if (!alive) return;
       setBrief(b);
       if (b.status === "error") {
-        toast.show({ tone: "error", title: "Hisaab padh nahi paaye", body: b.message, action: { label: "Dobara padho", onClick: () => retryBrief.current() } });
+        toast.show({ tone: "error", title: t("Hisaab padh nahi paaye"), body: b.message, action: { label: t("Dobara padho"), onClick: () => retryBrief.current() } });
       }
     });
     return () => {
       alive = false;
     };
-  }, [toast]);
+  }, [toast, t]);
 
   const { view, phase, busy, problem, start, stop } = useRun({ onFinished: () => void loadBrief(true) });
   const home = useHome();
@@ -192,8 +194,8 @@ export function CommandView({
   );
 
   useEffect(() => {
-    if (phase === "stopped") toast.show({ title: "Run rok diya", body: "Jo kadam ho chuke the woh ho gaye. Poora record Activity page par hai." });
-  }, [phase, toast]);
+    if (phase === "stopped") toast.show({ title: t("Run rok diya"), body: t("Jo kadam ho chuke the woh ho gaye. Poora record Activity page par hai.") });
+  }, [phase, toast, t]);
 
   // ---- voice input
   const voice = useVoice({
@@ -204,7 +206,7 @@ export function CommandView({
       if (understood.money) setConfirm({ transcript: text, understood });
       else run(text, "voice");
     },
-    onError: (message, code) => toast.show({ title: code === "no-speech" ? "Kuch sunai nahi diya" : "Awaaz mein dikkat", body: message }),
+    onError: (message, code) => toast.show({ title: code === "no-speech" ? t("Kuch sunai nahi diya") : t("Awaaz mein dikkat"), body: message }),
   });
 
   const onMicToggle = useCallback(() => {
@@ -303,13 +305,13 @@ export function CommandView({
     <div className="grid min-h-[100dvh] grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0 pt-8 pb-16 md:pt-12">
         <div className="after-margin">
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <Greeting businessName={businessName} brief={brief} />
             {/* While stopped, the banner on top of every page has the start button. */}
             {home.data?.stopped ? null : <StopSwitch stopped={false} onDone={home.refresh} />}
           </div>
           <h1 className="mt-2 text-[34px] leading-[1.1] font-medium tracking-tight text-ink md:text-[44px]">
-            <label htmlFor="command-input">Kya karna hai?</label>
+            <label htmlFor="command-input">{t("Kya karna hai?")}</label>
           </h1>
           <div className="mt-5 max-w-[860px]">
             <CommandBar
@@ -349,7 +351,7 @@ export function CommandView({
                 }}
               />
             ) : (
-              <ExampleChips onPick={(c) => {
+              <ExampleChips clients={clients} onPick={(c) => {
                 setInput(c);
                 inputRef.current?.focus();
               }} disabled={busy} />
@@ -360,7 +362,7 @@ export function CommandView({
                 <span>
                   {problem}{" "}
                   <Link href="/activity" className="font-semibold underline underline-offset-4">
-                    Activity
+                    {t("Activity")}
                   </Link>
                 </span>
               </p>
@@ -371,30 +373,30 @@ export function CommandView({
         <div ref={timelineRef} className="max-w-[calc(860px+var(--margin-x)+2*var(--gutter))] scroll-mt-4">
           {phase === "starting" && view.status === "idle" ? (
             <div className="mt-10 border-t border-ink/70">
-              <LedgerSkeleton rows={2} label="Kaam shuru ho raha hai" />
+              <LedgerSkeleton rows={2} label={t("Kaam shuru ho raha hai")} />
             </div>
           ) : (
             <RunTimeline view={view} playing={busy} canReplay={false} onReplay={() => undefined} />
           )}
           {busy && view.status !== "idle" ? (
-            <div role="status" aria-label="Agla kadam aa raha hai">
+            <div role="status" aria-label={t("Agla kadam aa raha hai")}>
               <LedgerRowSkeleton />
             </div>
           ) : null}
           {phase === "stopped" ? (
             <p className="after-margin mt-3 text-[13px] text-pending-ink">
-              Aapne run rok diya. Jo kadam upar dikh rahe hain woh ho chuke hain.
+              {t("Aapne run rok diya. Jo kadam upar dikh rahe hain woh ho chuke hain.")}
             </p>
           ) : null}
         </div>
 
         <div className="after-margin mt-10 max-w-[1000px]">
-          <HomeBoard {...home} clients={clients} />
+          <HomeBoard {...home} clients={clients} role={role} />
         </div>
       </div>
 
       <aside
-        aria-label="Aaj ka hisaab aur approvals"
+        aria-label={t("Aaj ka hisaab aur approvals")}
         className="border-t border-rule bg-paper-sunk px-[var(--gutter)] py-8 md:pl-[calc(var(--margin-x)+var(--gutter))] xl:border-t-0 xl:border-l xl:px-5 xl:pt-12"
       >
         <div className="max-w-[560px] xl:sticky xl:top-12">
@@ -409,6 +411,7 @@ export function CommandView({
             pendingReadOnly={view.replay !== null}
             desk={desk}
             onDecided={desk.refresh}
+            canDecide={role === "owner"}
             approvalThresholdInr={approvalThresholdInr}
             approvalsChannel={approvalsChannel}
           />

@@ -3,6 +3,7 @@
 import {
   ArrowCounterClockwiseIcon,
   ArrowElbowDownRightIcon,
+  BookOpenTextIcon,
   BrainIcon,
   ChatTextIcon,
   CurrencyInrIcon,
@@ -21,6 +22,7 @@ import {
   type Icon,
 } from "@phosphor-icons/react";
 import { motion, useReducedMotion, type Variants } from "motion/react";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { ApprovalCard } from "@/components/approvals/ApprovalCard";
 import { Button } from "@/components/ui/Button";
@@ -30,6 +32,7 @@ import { Stamp } from "@/components/ui/Stamp";
 import type { Integration, RunStatus } from "@/lib/events";
 import { formatDateIST, formatDuration, formatTimeIST } from "@/lib/format";
 import type { RunView, TimelineEntry, ToolEntry } from "@/lib/run-reducer";
+import { useT } from "@/lib/i18n/client";
 
 const INTEGRATION_ICON: Record<Integration, Icon> = {
   razorpay: CurrencyInrIcon,
@@ -38,6 +41,7 @@ const INTEGRATION_ICON: Record<Integration, Icon> = {
   slack: SlackLogoIcon,
   notion: NotebookIcon,
   twilio: WhatsappLogoIcon,
+  niyam: BookOpenTextIcon,
   jira: KanbanIcon,
 };
 
@@ -147,15 +151,16 @@ function Detail({ children, className = "" }: { children: ReactNode; className?:
 }
 
 function ToolChips({ e }: { e: ToolEntry }) {
+  const t = useT();
   const chips: ReactNode[] = [];
-  if (!e.policy) chips.push(<Chip key="sw">Swytchcode</Chip>);
-  else if (e.policy.decision === "allowed") chips.push(<Chip key="sw" tone="paid">Swytchcode: policy ok</Chip>);
-  else if (e.policy.decision === "approval_required") chips.push(<Chip key="sw" tone="approval">Swytchcode: approval chahiye</Chip>);
-  else chips.push(<Chip key="sw" tone="blocked">Swytchcode: blocked</Chip>);
+  if (!e.policy) chips.push(<Chip key="sw">{t("Swytchcode")}</Chip>);
+  else if (e.policy.decision === "allowed") chips.push(<Chip key="sw" tone="paid">{t("Swytchcode: policy ok")}</Chip>);
+  else if (e.policy.decision === "approval_required") chips.push(<Chip key="sw" tone="approval">{t("Swytchcode: approval chahiye")}</Chip>);
+  else chips.push(<Chip key="sw" tone="blocked">{t("Swytchcode: blocked")}</Chip>);
 
   if (e.policy && e.policy.decision === "blocked") {
     chips.push(<Chip key="policy" tone="blocked" mono>{e.policy.policyId}</Chip>);
-    if (e.policy.exitCode !== null) chips.push(<Chip key="exit" tone="blocked" mono>exit code {e.policy.exitCode}</Chip>);
+    if (e.policy.exitCode !== null) chips.push(<Chip key="exit" tone="blocked" mono>{t("exit code")} {e.policy.exitCode}</Chip>);
   }
 
   // Approval details live on the ApprovalCard below the entry.
@@ -166,27 +171,28 @@ function ToolChips({ e }: { e: ToolEntry }) {
       </Chip>,
     );
   }
-  if (e.state === "running") chips.push(<Chip key="run" tone="zari"><span className="animate-pulse">chal raha hai</span></Chip>);
+  if (e.state === "running") chips.push(<Chip key="run" tone="zari"><span className="animate-pulse">{t("chal raha hai")}</span></Chip>);
   if (e.result) chips.push(<Chip key="ms" mono>{formatDuration(e.result.ms)}</Chip>);
-  if (e.result && e.result.retries > 0) chips.push(<Chip key="retry" tone="zari" mono>retry x{e.result.retries}</Chip>);
+  if (e.result && e.result.retries > 0) chips.push(<Chip key="retry" tone="zari" mono>{t("retry x")}{e.result.retries}</Chip>);
   chips.push(<Chip key="tool" mono className="text-ink-faint-text">{e.tool}</Chip>);
   return <div className="mt-2 flex flex-wrap gap-1.5">{chips}</div>;
 }
 
 function Entry({ entry, status, recorded, approvalPath }: { entry: TimelineEntry; status: RunView["status"]; recorded: boolean; approvalPath?: string }) {
+  const t = useT();
   switch (entry.kind) {
     case "started":
       return (
         <Row entry={entry} icon={ChatTextIcon}>
-          <Verb>Baat sun li</Verb>
+          <Verb>{t("Baat sun li")}</Verb>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
-            <Chip>{entry.inputMode === "voice" ? "Awaaz se" : "Likh ke"}</Chip>
+            <Chip>{entry.inputMode === "voice" ? t("Awaaz se") : t("Likh ke")}</Chip>
             {entry.replay ? (
-              <Chip tone="approval">RECORDED: {entry.replay.scenario}</Chip>
+              <Chip tone="approval">{t("RECORDED:")} {entry.replay.scenario}</Chip>
             ) : entry.mode === "mock" ? (
-              <Chip tone="pending">Mock run</Chip>
+              <Chip tone="pending">{t("Mock run")}</Chip>
             ) : (
-              <Chip tone="paid">LIVE TEST</Chip>
+              <Chip tone="paid">{t("LIVE TEST")}</Chip>
             )}
           </div>
         </Row>
@@ -194,12 +200,12 @@ function Entry({ entry, status, recorded, approvalPath }: { entry: TimelineEntry
     case "intent":
       return (
         <Row entry={entry} icon={BrainIcon}>
-          <Verb>Samjha: {humanLabel(entry.label)}</Verb>
+          <Verb>{t("Samjha:")} {t(humanLabel(entry.label))}</Verb>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             <Chip mono>
-              LLM: {formatDuration(entry.ms)}
+              {t("LLM:")} {formatDuration(entry.ms)}
             </Chip>
-            <Chip mono>{Math.round(entry.confidence * 100)}% yakeen</Chip>
+            <Chip mono>{Math.round(entry.confidence * 100)}{t("% yakeen")}</Chip>
           </div>
         </Row>
       );
@@ -221,7 +227,7 @@ function Entry({ entry, status, recorded, approvalPath }: { entry: TimelineEntry
         <Row entry={entry} icon={IconCmp} tone={tone}>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <Verb>{entry.title}</Verb>
+              <Verb>{t(entry.title)}</Verb>
               <Detail>
                 <span className="font-semibold text-ink">{entry.integrationLabel}</span>
                 <span aria-hidden> / </span>
@@ -237,7 +243,7 @@ function Entry({ entry, status, recorded, approvalPath }: { entry: TimelineEntry
           {entry.result && entry.result.summary !== entry.title ? (
             <Detail className="flex items-start gap-1.5 text-ink">
               <ArrowElbowDownRightIcon size={14} className="mt-1 shrink-0 text-ink-faint-text" aria-hidden />
-              <span>{entry.result.summary}</span>
+              <span>{t(entry.result.summary)}</span>{entry.result.connect ? <Link href="/settings#connections" className="ml-2 inline-flex h-8 items-center rounded-bahi border border-bahi/50 px-3 text-[13px] font-semibold text-bahi-ink hover:border-bahi">{t("{name} connect karein", { name: entry.integrationLabel })}</Link> : null}
             </Detail>
           ) : null}
           {entry.approval ? (
@@ -258,33 +264,33 @@ function Entry({ entry, status, recorded, approvalPath }: { entry: TimelineEntry
     case "guard":
       return (
         <Row entry={entry} icon={ShieldWarningIcon} tone={entry.flagged ? "text-blocked-ink" : "text-paid-ink"}>
-          <Verb>{entry.flagged ? "Shak hua: koi action nahi" : "Guard: sab theek"}</Verb>
+          <Verb>{entry.flagged ? t("Shak hua: koi action nahi") : t("Guard: sab theek")}</Verb>
           <Detail>{entry.reason}</Detail>
           <div className="mt-2 flex flex-wrap gap-1.5">
-            <Chip tone={entry.flagged ? "blocked" : "paid"}>{entry.source === "llm" ? "LLM guard" : "Rules"}</Chip>
+            <Chip tone={entry.flagged ? "blocked" : "paid"}>{entry.source === "llm" ? t("LLM guard") : t("Rules")}</Chip>
           </div>
         </Row>
       );
     case "speak":
       return (
         <Row entry={entry} icon={SpeakerHighIcon} tone="text-bahi-ink">
-          <Verb>Bola</Verb>
+          <Verb>{t("Bola")}</Verb>
           <p className="mt-1 border-l-2 border-bahi/50 pl-3 font-serif text-[16px] leading-relaxed text-ink italic">{entry.text}</p>
         </Row>
       );
     case "final":
       return (
         <Row entry={entry} icon={SealCheckIcon} tone={status === "completed" ? "text-paid-ink" : "text-blocked-ink"}>
-          <Verb>{(status !== "idle" && FINAL_VERB[status]) || "Kaam poora"}</Verb>
+          <Verb>{(status !== "idle" && t(FINAL_VERB[status] ?? "Kaam poora")) || t("Kaam poora")}</Verb>
           <Detail className="text-ink">{entry.summary}</Detail>
         </Row>
       );
     case "error":
       return (
         <Row entry={entry} icon={WarningOctagonIcon} tone="text-blocked-ink">
-          <Verb>Dikkat aayi</Verb>
-          <Detail className="text-blocked-ink">{entry.message}</Detail>
-          {entry.recoverable ? <Chip tone="zari" className="mt-2">Dobara koshish ho sakti hai</Chip> : null}
+          <Verb>{t("Dikkat aayi")}</Verb>
+          <Detail className="text-blocked-ink">{t(entry.message)}</Detail>
+          {entry.recoverable ? <Chip tone="zari" className="mt-2">{t("Dobara koshish ho sakti hai")}</Chip> : null}
         </Row>
       );
   }
@@ -307,23 +313,24 @@ export function RunTimeline({
   /** Where approval decisions go; the visitor demo has its own endpoint. */
   approvalPath?: string;
 }) {
+  const t = useT();
   const last = view.entries.at(-1);
   const reduce = useReducedMotion();
 
   if (view.status === "idle") {
     return (
-      <section aria-label="Abhi ka kaam" className="mt-10">
+      <section aria-label={t("Abhi ka kaam")} className="mt-10">
         <div className="margin-grid">
           <div />
           <div className="px-[var(--gutter)]">
-            <p className="font-serif text-xl text-ink">Abhi koi kaam nahi chal raha.</p>
+            <p className="font-serif text-xl text-ink">{t("Abhi koi kaam nahi chal raha.")}</p>
             <p className="mt-1 max-w-[52ch] text-sm text-ink-soft">
-              Upar likho ya bolo. Har kadam yahan khata ki entry ki tarah likha jayega, time ke saath.
+              {t("Upar likho ya bolo. Har kadam yahan khata ki entry ki tarah likha jayega, time ke saath.")}
             </p>
             {canReplay ? (
               <Button variant="secondary" className="mt-4" onClick={onReplay}>
                 <PlayIcon size={16} weight="fill" aria-hidden />
-                Demo run chalao
+                {t("Demo run chalao")}
               </Button>
             ) : null}
           </div>
@@ -339,32 +346,32 @@ export function RunTimeline({
           {view.startedAt ? <span className="num text-[11px] text-ink-faint-text">{formatDateIST(view.startedAt)}</span> : null}
         </div>
         <div className="relative px-[var(--gutter)]">
-          <p className="text-[12.5px] font-semibold text-ink-soft">{label}</p>
+          <p className="text-[12.5px] font-semibold text-ink-soft">{label ? t(label) : null}</p>
           <h2 id="run-title" className="mt-1 pr-24 font-serif text-[22px] leading-tight text-ink italic md:pr-36 md:text-[28px]">
             &ldquo;{view.command ?? "..."}&rdquo;
           </h2>
           <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px] text-ink-soft">
-            <span className="font-semibold text-ink">{STATUS_TEXT[view.status]}</span>
+            <span className="font-semibold text-ink">{t(STATUS_TEXT[view.status])}</span>
             {view.runId ? <span className="num text-[11.5px] text-ink-faint-text">{view.runId}</span> : null}
             {view.replay ? (
               <span
                 data-testid="recorded-badge"
                 className="num inline-flex items-center rounded-[3px] border-[1.5px] border-dashed border-approval px-2 py-0.5 text-[11px] font-semibold tracking-[0.12em] text-approval-ink uppercase"
               >
-                Recorded run
+                {t("Recorded run")}
               </span>
             ) : view.mode === "mock" ? (
-              <Chip tone="pending">Mock run</Chip>
+              <Chip tone="pending">{t("Mock run")}</Chip>
             ) : null}
             {view.replay ? (
               <span className="text-[12px] text-ink-soft">
-                Live sandbox run, recorded <span className="num">{formatDateIST(view.replay.recordedAt)}, {formatTimeIST(view.replay.recordedAt)}</span>. Dobara chal raha hai, asli nahi.
+                {t("{when} ka recorded live run. Dobara chal raha hai, asli nahi.", { when: `${formatDateIST(view.replay.recordedAt)}, ${formatTimeIST(view.replay.recordedAt)}` })}
               </span>
             ) : null}
             {canReplay && !playing ? (
               <button type="button" onClick={onReplay} className="inline-flex items-center gap-1 rounded px-1 font-semibold text-bahi-ink underline-offset-4 hover:underline">
                 <ArrowCounterClockwiseIcon size={14} weight="bold" aria-hidden />
-                Dobara chalao
+                {t("Dobara chalao")}
               </button>
             ) : null}
           </div>
@@ -378,7 +385,7 @@ export function RunTimeline({
 
       <motion.ol
         className="border-t border-ink/70"
-        aria-label="Kaam ke kadam"
+        aria-label={t("Kaam ke kadam")}
         variants={LIST_VARIANTS}
         initial={reduce ? false : "hidden"}
         animate="show"
@@ -389,7 +396,7 @@ export function RunTimeline({
       </motion.ol>
 
       {view.missingSeqs.length > 0 ? (
-        <p className="after-margin mt-2 text-[12.5px] text-pending-ink">Kuch kadam abhi pahunche nahi. List adhoori ho sakti hai.</p>
+        <p className="after-margin mt-2 text-[12.5px] text-pending-ink">{t("Kuch kadam abhi pahunche nahi. List adhoori ho sakti hai.")}</p>
       ) : null}
 
       <div aria-live="polite" className="sr-only">

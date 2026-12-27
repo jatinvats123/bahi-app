@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { classifyCliFailure, kindFromExitCode, normalizeSdkError, ownerMessage, parseClassifiedError, unwrapKernelOutput, type ExecErrorKind } from "./errors";
+import { classifyCliFailure, kindFromExitCode, ownerMessage, parseClassifiedError, unwrapKernelOutput, type ExecErrorKind } from "./errors";
 
 interface CliSample {
   exitCode: number;
@@ -100,27 +100,6 @@ describe("other failure shapes", () => {
 
   it("raw network errors without JSON", () => {
     expect(classifyCliFailure({ exitCode: 1, stdout: "", stderr: "dial tcp: lookup api.notion.com: no such host" }).kind).toBe("network");
-  });
-});
-
-describe("@swytchcode/runtime SwytchcodeError normalization", () => {
-  const sdkError = (message: string, cause?: unknown, details?: object) => Object.assign(new Error(message), { name: "SwytchcodeError", cause, details });
-
-  it("uses the exit code in cause and the whole stderr in message", () => {
-    expect(normalizeSdkError(sdkError(sample("approval-pending").stderr, 7))).toMatchObject({ kind: "approval_required", policyId: "mid-approve" });
-    expect(normalizeSdkError(sdkError(sample("policy-blocked").stderr, 6))).toMatchObject({ kind: "policy_blocked", policyId: "big-block" });
-    expect(normalizeSdkError(sdkError(sample("auth-missing").stderr, 3)).kind).toBe("auth");
-  });
-
-  it("uses details.category when stderr was pure JSON", () => {
-    expect(normalizeSdkError(sdkError("missing credentials for Slack", 3, { category: "auth" })).kind).toBe("auth");
-    expect(normalizeSdkError(sdkError("tool not configured", 2, { category: "not_found" })).kind).toBe("not_found");
-  });
-
-  it("spawn failures, timeouts and non-errors", () => {
-    expect(normalizeSdkError(sdkError("Failed to spawn swytchcode", { code: "ENOENT" })).message).toMatch(/not found/);
-    expect(normalizeSdkError(sdkError("swytchcode exec timed out after 1000ms")).kind).toBe("timeout");
-    expect(normalizeSdkError("boom").kind).toBe("unknown");
   });
 });
 

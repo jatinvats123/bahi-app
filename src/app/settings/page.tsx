@@ -1,21 +1,28 @@
 import { BrainIcon } from "@phosphor-icons/react/ssr";
 import type { Metadata } from "next";
-import { connection } from "next/server";
+import Link from "next/link";
 import type { ReactNode } from "react";
+import { SignOut } from "@/components/account/SignOut";
+import { Connections } from "@/components/connect/Connections";
 import { CollectionsSettings } from "@/components/settings/CollectionsSettings";
-import { GuardrailsPanel } from "@/components/settings/GuardrailsPanel";
 import { IntegrationHealthCard } from "@/components/settings/IntegrationHealth";
+import { BusinessCard, PeopleCard, TrainingConsent } from "@/components/settings/ShopCards";
+import { LanguagePicker } from "@/components/shell/LanguagePicker";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { ThemeSegment } from "@/components/shell/ThemeSegment";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { Chip } from "@/components/ui/Chip";
+import { shopPage } from "@/lib/auth/session";
 import { BANK_RATES, bankRateVersion } from "@/lib/collect/bank-rate";
 import { parseStageDays } from "@/lib/collect/schedule";
-import { getDb } from "@/lib/db/client";
-import { getEnv } from "@/lib/env";
-import { getSettings } from "@/lib/store/settings";
 import { getPublicConfig } from "@/lib/config";
-import { guardrailStatus } from "@/lib/guardrails/status";
+import { getEnv } from "@/lib/env";
+import { getT } from "@/lib/i18n/server";
+import { connectedShops, connectionMap } from "@/lib/store/connections";
+import { getSettings } from "@/lib/store/settings";
+import { listPeople, webhookSecretOf } from "@/lib/store/shops";
+import { PLAN_SHOPS } from "@/lib/swytch/providers";
+import { FIRST_SHOP, GUEST_SHOP, tenantDb } from "@/lib/tenant";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -34,56 +41,27 @@ function Row({ label, children, hint }: { label: string; children: ReactNode; hi
   );
 }
 
-export default async function SettingsPage() {
-  await connection();
-  const c = getPublicConfig();
-  const guard = await guardrailStatus();
-  const db = await getDb().catch(() => null);
-  const collect = db ? await getSettings(db) : null;
-  const guest = db && getEnv().LIVE_GUEST ? await getSettings(db, "guest") : null;
-  const rate = BANK_RATES.at(-1)!;
+export default function SettingsPage() {
+  return shopPage(async (me) => {
+    const t = await getT();
+    const env = getEnv();
+    const db = tenantDb();
+    const c = getPublicConfig();
+    const owner = me.role === "owner";
+    const first = me.shopId === FIRST_SHOP;
+    const collect = await getSettings(db);
+    const guest = first && env.LIVE_GUEST ? await getSettings(db, GUEST_SHOP) : null;
+    const rate = BANK_RATES.at(-1)!;
+    const secret = owner && !first ? await webhookSecretOf(db, me.shopId) : null;
+    const slots = c.mode === "live" ? { used: await connectedShops(db), allowed: PLAN_SHOPS[env.SWYTCHCODE_PLAN] } : null;
 
-  return (
-    <div className="pb-16">
-      <PageHeader title="Settings" lead="Setup aur guardrails. Keys sirf .env.local mein rehti hain; yahan kabhi nahi dikhengi." />
+    return (
+      <div className="pb-16">
+        <PageHeader title={t("Settings")} lead={t("Aapki dukaan, aapke account aur aapke log.")} actions={c.publicDemo ? undefined : <SignOut />} />
 
-      <div className="after-margin grid max-w-[1180px] gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-        <div className="space-y-6">
-          <Card labelledBy="swytch-title">
-            <CardHeader
-              id="swytch-title"
-              title="Swytchcode"
-              hint="Har bahar ka kaam (Razorpay, PayPal, Gmail, Slack, Notion) Swytchcode se hota hai: policy check, retry, audit."
-              action={c.mode === "mock" ? <Chip tone="pending">Mock mode</Chip> : <Chip tone="paid">Live sandbox</Chip>}
-            />
-            <dl>
-              <Row label="Mode" hint={c.mode === "mock" ? "Fixtures se data. Koi account nahi chahiye, koi asli call nahi." : "Sandbox accounts par asli calls."}>
-                <span className="num">SWYTCH_MODE={c.mode}</span>
-              </Row>
-              <Row label="Execution" hint="Har call Swytchcode kernel se: input check, policy, credentials, retry, audit. Keys kabhi app mein nahi aati.">
-                <span className="num">swytchcode exec ({c.swytch.transport})</span>
-              </Row>
-              <Row label="PayPal currency" hint={c.swytch.paypalCurrency === "USD" ? "Sandbox INR invoice nahi leta, isliye PayPal mein USD. Bahi mein rupaye hi dikhte hain." : undefined}>
-                <span className="num">
-                  {c.swytch.paypalCurrency}
-                  {c.swytch.paypalCurrency === "USD" ? `, 1 USD = ${c.swytch.inrPerUsd} INR (demo rate)` : ""}
-                </span>
-              </Row>
-            </dl>
-          </Card>
-
-          <IntegrationHealthCard mode={c.mode} />
-        </div>
-
-        <div className="space-y-6">
-          <Card labelledBy="look-title">
-            <CardHeader id="look-title" title="Dikhawat" hint="Light, dark, ya system ke hisaab se." />
-            <div className="px-4 py-4">
-              <ThemeSegment />
-            </div>
-          </Card>
-
-          {collect ? (
+        <div className="after-margin grid max-w-[1180px] gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+          <div className="min-w-0 space-y-6">
+            <Connections initial={Object.fromEntries(await connectionMap(db))} canChange={owner && !c.publicDemo} webhook={secret ? { url: `${env.BAHI_PUBLIC_URL.replace(/\/$/, "")}/api/webhooks/razorpay/${me.shopId}`, secret } : null} slots={slots} />
             <CollectionsSettings
               stopped={collect.stopped}
               guestStopped={guest?.stopped ?? null}
@@ -91,39 +69,72 @@ export default async function SettingsPage() {
               msmeOn={collect.msmeConfirmedAt !== null && collect.bankRateConfirmed === bankRateVersion()}
               rate={{ ...rate, version: bankRateVersion() }}
             />
-          ) : null}
+            {first ? <IntegrationHealthCard mode={c.mode} /> : null}
+          </div>
 
-          <GuardrailsPanel status={guard} />
+          <div className="min-w-0 space-y-6">
+            <Card labelledBy="look-title">
+              <CardHeader id="look-title" title={t("Bhasha aur dikhawat")} hint={t("Customer ko message unki apni bhasha mein hi jaate hain.")} />
+              <div className="flex flex-wrap gap-3 px-4 py-4">
+                <LanguagePicker />
+                <ThemeSegment />
+              </div>
+            </Card>
+            <BusinessCard name={c.businessName} slackOps={c.slackOpsChannel} slackApprovals={c.slackApprovalsChannel} fixedSlack={first} canChange={owner && !c.publicDemo} />
+            {c.publicDemo ? null : <PeopleCard people={await listPeople(db)} me={me.userId} canChange={owner} />}
+            <TrainingConsent on={collect.trainingConsentAt !== null} canChange={owner && !c.publicDemo} />
+            <p className="px-1 text-[13.5px] text-ink-soft">
+              {t("Approval aur refund ki seema Trust page par hai.")} <Link href="/trust" className="font-semibold text-bahi-ink underline-offset-4 hover:underline">{t("Trust")}</Link>, <Link href="/pricing" className="font-semibold text-bahi-ink underline-offset-4 hover:underline">{t("Plan")}</Link>
+            </p>
+            {first ? (
+              <>
+                <Card labelledBy="swytch-title">
+                  <CardHeader
+                    id="swytch-title"
+                    title={t("Swytchcode")}
+                    hint={t("Har bahar ka kaam (Razorpay, PayPal, Gmail, Slack, Notion) Swytchcode se hota hai: policy check, retry, audit.")}
+                    action={c.mode === "mock" ? <Chip tone="pending">{t("Mock mode")}</Chip> : <Chip tone="paid">{t("Live sandbox")}</Chip>}
+                  />
+                  <dl>
+                    <Row label={t("Mode")} hint={c.mode === "mock" ? t("Fixtures se data. Koi account nahi chahiye, koi asli call nahi.") : t("Sandbox accounts par asli calls.")}>
+                      <span className="num">{t("SWYTCH_MODE=")}{c.mode}</span>
+                    </Row>
+                    <Row label={t("Execution")} hint={t("Har call Swytchcode kernel se: input check, policy, credentials, retry, audit. Keys kabhi app mein nahi aati.")}>
+                      <span className="num">swytchcode exec</span>
+                    </Row>
+                    <Row label={t("PayPal currency")} hint={c.swytch.paypalCurrency === "USD" ? t("Sandbox INR invoice nahi leta, isliye PayPal mein USD. Bahi mein rupaye hi dikhte hain.") : undefined}>
+                      <span className="num">
+                        {c.swytch.paypalCurrency}
+                        {c.swytch.paypalCurrency === "USD" ? t(", 1 USD = {inrPerUsd} INR (demo rate)", { inrPerUsd: c.swytch.inrPerUsd }) : ""}
+                      </span>
+                    </Row>
+                  </dl>
+                </Card>
 
-          <Card labelledBy="brain-title">
-            <CardHeader
-              id="brain-title"
-              title="Agent brain"
-              hint="Vercel AI SDK. Gemini pehle, Groq fallback."
-              action={<BrainIcon size={20} weight="duotone" className="text-ink-soft" aria-hidden />}
-            />
-            <dl>
-              <Row label="Gemini" hint="Models kram se aazmaaye jaate hain. Free tier: 20 requests har din har model.">
-                {c.models.gemini.configured ? <Chip tone="paid">Key set</Chip> : <Chip>Key nahi</Chip>}
-                {c.models.gemini.backupKey ? <Chip tone="paid" className="ml-1.5">Backup key</Chip> : <Chip className="ml-1.5">Backup key nahi</Chip>}
-                <span className="num mt-1 block text-[12.5px] break-words text-ink-soft">{c.models.gemini.model.split(",").join(" > ")}</span>
-              </Row>
-              <Row label="Groq (fallback)">
-                {c.models.groq.configured ? <Chip tone="paid">Key set</Chip> : <Chip>Key nahi</Chip>}
-                <span className="num mt-1 block text-[12.5px] break-words text-ink-soft">{c.models.groq.model.split(",").join(" > ")}</span>
-              </Row>
-            </dl>
-          </Card>
-
-          <Card labelledBy="biz-title">
-            <CardHeader id="biz-title" title="Business" />
-            <dl>
-              <Row label="Naam">{c.businessName}</Row>
-              <Row label="Email">{c.businessEmail ?? <span className="text-ink-soft">Set nahi (BUSINESS_EMAIL)</span>}</Row>
-            </dl>
-          </Card>
+                <Card labelledBy="brain-title">
+                  <CardHeader
+                    id="brain-title"
+                    title={t("Agent brain")}
+                    hint={t("Vercel AI SDK. Gemini pehle, Groq fallback.")}
+                    action={<BrainIcon size={20} weight="duotone" className="text-ink-soft" aria-hidden />}
+                  />
+                  <dl>
+                    <Row label={t("Gemini")} hint={t("Models kram se aazmaaye jaate hain. Free tier: 20 requests har din har model.")}>
+                      {c.models.gemini.configured ? <Chip tone="paid">{t("Key set")}</Chip> : <Chip>{t("Key nahi")}</Chip>}
+                      {c.models.gemini.backupKey ? <Chip tone="paid" className="ml-1.5">{t("Backup key")}</Chip> : <Chip className="ml-1.5">{t("Backup key nahi")}</Chip>}
+                      <span className="num mt-1 block text-[12.5px] break-words text-ink-soft">{c.models.gemini.model.split(",").join(" > ")}</span>
+                    </Row>
+                    <Row label={t("Groq (fallback)")}>
+                      {c.models.groq.configured ? <Chip tone="paid">{t("Key set")}</Chip> : <Chip>{t("Key nahi")}</Chip>}
+                      <span className="num mt-1 block text-[12.5px] break-words text-ink-soft">{c.models.groq.model.split(",").join(" > ")}</span>
+                    </Row>
+                  </dl>
+                </Card>
+              </>
+            ) : null}
+          </div>
         </div>
       </div>
-    </div>
-  );
+    );
+  });
 }

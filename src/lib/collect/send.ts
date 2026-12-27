@@ -7,7 +7,8 @@ import { STOP_ID } from "../guardrails/stop";
 import type { CallCtx, Integrations } from "../integrations/types";
 import { whatsappMissing } from "../integrations/twilio/live";
 import type { ExecError } from "../swytch/errors";
-import type { Workspace } from "../store/invoices";
+import { isConnected } from "../store/connections";
+import { FIRST_SHOP, tenantId } from "../tenant";
 
 /**
  * One message to one customer, at most once per key. WhatsApp first (free text inside its
@@ -21,7 +22,7 @@ export async function whatsappWindowOpen(db: Db, phone: string, now = new Date()
   const [m] = await db
     .select({ id: messages.id })
     .from(messages)
-    .where(and(eq(messages.peer, phone), eq(messages.direction, "in"), eq(messages.channel, "whatsapp"), gt(messages.at, new Date(now.getTime() - WINDOW_MS))))
+    .where(and(eq(messages.workspace, tenantId()), eq(messages.peer, phone), eq(messages.direction, "in"), eq(messages.channel, "whatsapp"), gt(messages.at, new Date(now.getTime() - WINDOW_MS))))
     .limit(1);
   return Boolean(m);
 }
@@ -36,7 +37,6 @@ export class StoppedError extends SendError {}
 
 export interface Outgoing {
   key: string;
-  workspace: Workspace;
   customerId: string;
   invoiceId: string;
   kind: string;
@@ -57,15 +57,16 @@ function maybeSent(e: ExecError): boolean {
 
 export async function deliver(db: Db, io: Integrations, m: Outgoing, now = new Date(), ctx?: CallCtx): Promise<{ channel: "whatsapp" | "email"; how: string }> {
   const id = `out:${m.key}`;
-  const base = { workspace: m.workspace, direction: "out" as const, customerId: m.customerId, invoiceId: m.invoiceId, kind: m.kind, body: m.text };
+  const own = and(eq(messages.id, id), eq(messages.workspace, tenantId()));
+  const base = { workspace: tenantId(), direction: "out" as const, customerId: m.customerId, invoiceId: m.invoiceId, kind: m.kind, body: m.text };
   const fresh = await db.insert(messages).values({ id, ...base, channel: "email", peer: m.email, status: "sending", at: now }).onConflictDoNothing().returning({ id: messages.id });
   if (!fresh.length) {
-    const [old] = await db.select().from(messages).where(eq(messages.id, id));
+    const [old] = await db.select().from(messages).where(own);
     if (old?.status === "sent") return { channel: old.channel, how: "already sent" };
     if (old?.status === "sending") throw new Error("Pata nahi pichhli baar message gaya ya nahi, isliye dobara nahi bheja.");
-    await db.update(messages).set({ status: "sending" }).where(eq(messages.id, id));
+    await db.update(messages).set({ status: "sending" }).where(own);
   }
-  const save = (patch: Partial<typeof messages.$inferInsert>) => db.update(messages).set(patch).where(eq(messages.id, id));
+  const save = (patch: Partial<typeof messages.$inferInsert>) => db.update(messages).set(patch).where(own);
   const failed = async (e: ExecError): Promise<never> => {
     if (!maybeSent(e)) await save({ status: "failed" });
     if (e.policyId === STOP_ID) throw new StoppedError(e);
@@ -90,18 +91,20 @@ export async function deliver(db: Db, io: Integrations, m: Outgoing, now = new D
     }
   }
 
+  if (!m.email) return failed({ kind: "validation", message: "Is client ka email nahi hai. Client list mein jodein." });
   const r = await io.gmail.sendEmail({ to: m.email, subject: m.subject, text: m.emailText ?? m.text }, ctx);
   if (!r.ok) return failed(r.error);
   await save({ status: "sent", channel: "email", peer: m.email, providerId: r.value.id, threadId: r.value.threadId });
   return { channel: "email", how: note || "email" };
 }
 
-/** Tell the owner now: Slack always, WhatsApp too when its 24-hour window is open. Never throws. */
+/** Tell the owner now: Slack when connected, WhatsApp too when its 24-hour window is open. Never throws. */
 export async function tellOwner(db: Db, io: Integrations, text: string): Promise<void> {
   const env = getEnv();
-  const slack = await io.slack.postAlert(text);
-  if (!slack.ok) console.warn("[collect] owner alert did not reach Slack:", slack.error.message);
-  if (env.OWNER_WHATSAPP && (await whatsappWindowOpen(db, env.OWNER_WHATSAPP))) {
+  // Without Slack the owner still sees it as a decision on the home screen.
+  const slack = (await isConnected("slack", db)) ? await io.slack.postAlert(text) : null;
+  if (slack && !slack.ok) console.warn("[collect] owner alert did not reach Slack:", slack.error.message);
+  if (tenantId() === FIRST_SHOP && env.OWNER_WHATSAPP && (await whatsappWindowOpen(db, env.OWNER_WHATSAPP))) {
     const r = await io.whatsapp.send({ to: env.OWNER_WHATSAPP, text });
     if (!r.ok) console.warn("[collect] owner alert did not reach WhatsApp:", r.error.message);
   }

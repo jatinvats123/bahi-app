@@ -1,13 +1,12 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { EnvError, parseEnv } from "./env";
 import { parseRunEventLine, toNdjsonLine } from "./events";
 import { getInvoices, getMockRunHistory, getScript, materializeScript } from "./fixtures";
 import { summarizeHisaab } from "./ledger";
 import { recordFromEvents } from "./run-record";
-import { createRunStore } from "./store/runs";
+import { openEmbedded } from "./db/client";
+import { getRunRecord, listRuns, saveRun } from "./store/runs";
+import { GUEST_SHOP, setShopForProcess } from "./tenant";
 
 describe("env", () => {
   it("applies defaults for an empty environment", () => {
@@ -19,7 +18,6 @@ describe("env", () => {
       BUSINESS_NAME: "DukaanSetu",
       SLACK_OPS_CHANNEL: "bahi-ops",
       PAYPAL_CURRENCY: "INR",
-      SWYTCH_TRANSPORT: "cli",
       SWYTCH_TIMEOUT_MS: 45000,
     });
   });
@@ -82,29 +80,14 @@ describe("fixtures and hisaab", () => {
 });
 
 describe("run store", () => {
-  let dir: string | undefined;
-  afterEach(async () => {
-    if (dir) await rm(dir, { recursive: true, force: true });
-  });
-
-  it("saves, lists newest first, upserts and survives a corrupt file", async () => {
-    dir = await mkdtemp(path.join(tmpdir(), "bahi-runs-"));
-    const file = path.join(dir, "runs.json");
-    const store = createRunStore(file);
-    expect(await store.list()).toEqual([]);
-
-    const older = recordFromEvents(materializeScript(getScript("s1-invoice"), { runId: "a", startedAt: new Date("2026-09-26T08:00:00Z") }));
-    const newer = recordFromEvents(materializeScript(getScript("s5-refund-blocked"), { runId: "b", startedAt: new Date("2026-09-26T09:00:00Z") }));
-    if (!older || !newer) throw new Error("record build failed");
-
-    await Promise.all([store.save(older), store.save(newer), store.save(older)]);
-    expect((await store.list()).map((r) => r.runId)).toEqual(["b", "a"]);
-    expect((await store.get("b"))?.status).toBe("blocked");
-    expect(JSON.parse(await readFile(file, "utf8")).version).toBe(1);
-
-    await writeFile(file, "{broken", "utf8");
-    expect(await store.list()).toEqual([]);
-    await store.save(older);
-    expect((await store.list()).map((r) => r.runId)).toEqual(["a"]);
-  });
+  it("saves, lists newest first and replaces a run saved again", async () => {
+    const db = await openEmbedded();
+    await setShopForProcess(GUEST_SHOP, db);
+    expect(await listRuns()).toEqual([]);
+    const older = recordFromEvents(materializeScript(getScript("s1-invoice"), { runId: "a", startedAt: new Date("2026-09-26T08:00:00Z") }))!;
+    const newer = recordFromEvents(materializeScript(getScript("s5-refund-blocked"), { runId: "b", startedAt: new Date("2026-09-26T09:00:00Z") }))!;
+    await Promise.all([saveRun(older), saveRun(newer), saveRun(older)]);
+    expect((await listRuns()).map((r) => r.runId)).toEqual(["b", "a"]);
+    expect((await getRunRecord("b"))?.status).toBe("blocked");
+  }, 30_000);
 });

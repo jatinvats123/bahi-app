@@ -3,14 +3,14 @@ import { z } from "zod";
 /**
  * RunEvent: the contract between the server orchestrator and the browser.
  * The server emits these as NDJSON over a POST fetch stream; the browser folds
- * them with run-reducer.ts. Run history in data/runs.json stores them verbatim.
+ * them with run-reducer.ts. The runs table stores them verbatim.
  *
  * Every event carries runId, seq (1-based, strictly increasing per run) and ts (ISO 8601).
  * Changing a shape here means updating run-reducer.ts and its tests in the same change.
  */
 
 /** "jira" is only here so runs recorded before December 2026 still parse; no live code uses it. */
-export const INTEGRATIONS = ["razorpay", "paypal", "gmail", "slack", "notion", "twilio", "jira"] as const;
+export const INTEGRATIONS = ["razorpay", "paypal", "gmail", "slack", "notion", "twilio", "niyam", "jira"] as const;
 export const IntegrationSchema = z.enum(INTEGRATIONS);
 export type Integration = z.infer<typeof IntegrationSchema>;
 
@@ -91,6 +91,8 @@ export const ToolResultEventSchema = z.object({
   retries: z.number().int().nonnegative(),
   /** Small labels for the timeline, e.g. "idempotent". Optional (added in phase 4). */
   tags: z.array(z.string()).optional(),
+  /** The shop has not connected this provider: show a connect button. Optional (added in upgrade phase 3). */
+  connect: z.boolean().optional(),
 });
 
 export const PolicyDecisionSchema = z.enum(["allowed", "approval_required", "blocked"]);

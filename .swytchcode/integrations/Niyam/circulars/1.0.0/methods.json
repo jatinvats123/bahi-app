@@ -1,0 +1,5 @@
+{
+  "methods": [
+    { "canonical_id": "niyam.circular.search", "method_name": "Search the CBIC GST circulars" }
+  ]
+}

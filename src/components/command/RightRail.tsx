@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { formatINR, formatTimeIST } from "@/lib/format";
 import type { Hisaab } from "@/lib/ledger";
 import type { PendingApproval } from "@/lib/run-reducer";
+import { useT } from "@/lib/i18n/client";
 
 function Figure({ label, value, count, tone, noun }: { label: string; value: number; count: number; tone: string; noun: string }) {
   return (
@@ -52,6 +53,7 @@ export function RightRail({
   approvalThresholdInr,
   approvalsChannel,
   pendingReadOnly = false,
+  canDecide,
 }: {
   brief: BriefState;
   onRetry: () => void;
@@ -65,7 +67,10 @@ export function RightRail({
   approvalsChannel: string;
   /** The current run is a recording: its approvals cannot be decided here. */
   pendingReadOnly?: boolean;
+  /** Only the owner approves. */
+  canDecide: boolean;
 }) {
+  const t = useT();
   const reduce = useReducedMotion();
   // The current run's pending approvals (live, from the stream) win over the polled copies.
   const live: ApprovalCardData[] = pending.map((p) => ({ ...p, summary: p.inputSummary }));
@@ -76,17 +81,17 @@ export function RightRail({
       <Card labelledBy="hisaab-title">
         <CardHeader
           id="hisaab-title"
-          title="Aaj ka hisaab"
-          hint={brief.status === "ready" ? `Ledger se, ${formatTimeIST(brief.asOf)} tak${refreshing ? ", update ho raha hai" : ""}` : "Ledger se"}
+          title={t("Aaj ka hisaab")}
+          hint={brief.status === "ready" ? t("Ledger se, {v1} tak{v2}", { v1: formatTimeIST(brief.asOf), v2: refreshing ? ", update ho raha hai" : "" }) : t("Ledger se")}
         />
         {brief.status === "ready" ? (
           <div aria-busy={refreshing ? true : undefined}>
-            <Figure label="Aana baaki" value={brief.hisaab.toReceive} count={brief.hisaab.toReceiveCount} noun="invoices" tone="text-ink" />
-            <Figure label="Late" value={brief.hisaab.overdue} count={brief.hisaab.overdueCount} noun="invoices" tone="text-blocked-ink" />
-            <Figure label="Aaj aaya" value={brief.hisaab.receivedToday} count={brief.hisaab.receivedTodayCount} noun="payments" tone="text-paid-ink" />
+            <Figure label={t("Aana baaki")} value={brief.hisaab.toReceive} count={brief.hisaab.toReceiveCount} noun={t("invoices")} tone="text-ink" />
+            <Figure label={t("Late")} value={brief.hisaab.overdue} count={brief.hisaab.overdueCount} noun={t("invoices")} tone="text-blocked-ink" />
+            <Figure label={t("Aaj aaya")} value={brief.hisaab.receivedToday} count={brief.hisaab.receivedTodayCount} noun={t("payments")} tone="text-paid-ink" />
           </div>
         ) : brief.status === "loading" ? (
-          <div role="status" aria-label="Hisaab load ho raha hai">
+          <div role="status" aria-label={t("Hisaab load ho raha hai")}>
             <FigureSkeleton />
             <FigureSkeleton />
             <FigureSkeleton />
@@ -95,12 +100,12 @@ export function RightRail({
           <div className="px-4 py-4">
             <p className="flex items-start gap-2 text-sm text-ink">
               <WarningCircleIcon size={18} aria-hidden className="mt-px shrink-0 text-blocked-ink" />
-              Ledger abhi padh nahi paaye.
+              {t("Ledger abhi padh nahi paaye.")}
             </p>
             <p className="mt-1 pl-[26px] text-[13px] text-ink-soft">{brief.message}</p>
             <Button size="sm" className="mt-3 ml-[26px]" onClick={onRetry}>
               <ArrowClockwiseIcon size={14} weight="bold" aria-hidden />
-              Dobara padho
+              {t("Dobara padho")}
             </Button>
           </div>
         )}
@@ -109,8 +114,8 @@ export function RightRail({
       <Card labelledBy="approvals-title">
         <CardHeader
           id="approvals-title"
-          title="Approval ka intezaar"
-          hint={`${formatINR(approvalThresholdInr)} se upar ka invoice Swytchcode rok leta hai jab tak owner approve na kare. Suchna Slack #${approvalsChannel} mein.`}
+          title={t("Approval ka intezaar")}
+          hint={t("{v1} se upar ka invoice Swytchcode rok leta hai jab tak owner approve na kare. Suchna Slack #{approvalsChannel} mein.", { v1: formatINR(approvalThresholdInr), approvalsChannel })}
         />
         <div aria-live="polite">
           <AnimatePresence initial={false}>
@@ -123,14 +128,14 @@ export function RightRail({
                 transition={{ duration: 0.18, ease: "easeOut" }}
                 className="px-3 py-2.5"
               >
-                <ApprovalCard data={c} compact onDecided={onDecided} readOnly={pendingReadOnly && liveIds.has(c.approvalId)} />
+                <ApprovalCard data={c} compact onDecided={onDecided} readOnly={pendingReadOnly && liveIds.has(c.approvalId)} ownerOnly={!canDecide} />
               </motion.div>
             ))}
           </AnimatePresence>
           {cards.length === 0 ? (
             <p className="flex items-center gap-2 px-4 py-4 text-sm text-ink-soft">
               <HourglassMediumIcon size={16} aria-hidden className="text-ink-faint-text" />
-              Koi approval baaki nahi.
+              {t("Koi approval baaki nahi.")}
             </p>
           ) : null}
         </div>

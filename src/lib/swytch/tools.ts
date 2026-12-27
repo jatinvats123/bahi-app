@@ -68,6 +68,8 @@ export const TOOLS = {
   notionCreatePage: t("notion.page.create", "notion", "Ledger mein likh raha hoon", "Ledger mein likha", { mutating: true }),
   notionUpdatePage: t("notion.page.update", "notion", "Ledger update kar raha hoon", "Ledger update kiya", { mutating: true }),
 
+  // GST circulars from Niyam (hand-written provider in .swytchcode/integrations/Niyam)
+  niyamSearch: t("niyam.circular.search", "niyam", "GST circular dekh raha hoon", "GST circular dekha"),
 } as const satisfies Record<string, ToolDef>;
 
 export type ToolKey = keyof typeof TOOLS;

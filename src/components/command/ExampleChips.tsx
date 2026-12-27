@@ -1,19 +1,26 @@
 "use client";
 
 import { ChipButton } from "@/components/ui/Chip";
+import type { ClientName } from "@/lib/agent/resolve-client";
+import { useT } from "@/lib/i18n/client";
 import { SCENARIOS } from "@/lib/scenarios";
 
-/** The six demo scenarios (S1-S6), as the owner would say them. */
-export const EXAMPLES = SCENARIOS.filter((s) => s.chip);
+/** What the owner could say: the demo scenarios in the sample shop, else the shop's own first customer. */
+function examples(clients: ClientName[]): { id: string; label: string; command: string }[] {
+  if (clients.some((c) => c.id === "cl_sharma")) return SCENARIOS.filter((s) => s.chip);
+  const own = clients[0] ? [`${clients[0].name} ko 5,000 ka invoice bhejo`] : [];
+  return [...own, "Kaun late hai? Sabko yaad dilao", "Aaj ka hisaab batao"].map((command) => ({ id: command, label: command, command }));
+}
 
-export function ExampleChips({ onPick, disabled }: { onPick: (command: string) => void; disabled?: boolean }) {
+export function ExampleChips({ clients, onPick, disabled }: { clients: ClientName[]; onPick: (command: string) => void; disabled?: boolean }) {
+  const t = useT();
   return (
     <div className="mt-3">
       <p id="examples-label" className="sr-only">
-        Example commands
+        {t("Example commands")}
       </p>
       <ul aria-labelledby="examples-label" className="flex flex-wrap gap-2">
-        {EXAMPLES.map((ex) => (
+        {examples(clients).map((ex) => (
           <li key={ex.id}>
             <ChipButton onClick={() => onPick(ex.command)} disabled={disabled} title={ex.command}>
               {ex.label}

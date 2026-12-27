@@ -2,6 +2,7 @@ import "server-only";
 import type { RunEventDraft } from "../events";
 import { formatINR } from "../format";
 import type { CallCtx, SlackAdapter } from "../integrations/types";
+import { isConnected } from "../store/connections";
 import type { ApprovalRecord, ApprovalStore } from "./approvals";
 
 /**
@@ -89,8 +90,8 @@ export async function holdForApproval(req: HoldRequest, deps: DeskDeps, business
 
   // Notify the approvers. A Slack failure does not cancel the approval: the dashboard still works.
   const ctx: CallCtx = { onEvent: emit };
-  const posted = await deps.slack.postApproval(approvalSlackText(record, deps.dashboardUrl, businessName), ctx);
-  if (!posted.ok) emit({ type: "thinking", text: `Slack #${deps.channel} mein approval ka message nahi gaya (${posted.error.message}). Dashboard se approve kar sakte hain.` });
+  const posted = (await isConnected("slack")) ? await deps.slack.postApproval(approvalSlackText(record, deps.dashboardUrl, businessName), ctx) : null;
+  if (posted && !posted.ok) emit({ type: "thinking", text: `Slack #${deps.channel} mein approval ka message nahi gaya (${posted.error.message}). Dashboard se approve kar sakte hain.` });
 
   const final = await store.waitForDecision(record.id, {
     signal: deps.signal,

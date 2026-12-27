@@ -7,19 +7,18 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { flag, loadLocalEnv, table } from "./lib/env";
+import { flag, loadLocalEnv, openFirstShop, table } from "./lib/env";
 
 loadLocalEnv();
 
 async function main() {
-  const [{ createIntegrations }, { buildHealthReport }, { setExecTap }, { createSanitizer }, { toolById }, { getClientDirectory }, { formatINR }, { getEnv }] =
+  const [{ createIntegrations }, { buildHealthReport }, { setExecTap }, { createSanitizer }, { toolById }, { formatINR }, { getEnv }] =
     await Promise.all([
       import("../src/lib/integrations"),
       import("../src/lib/health"),
       import("../src/lib/swytch/runtime"),
       import("../src/lib/swytch/sanitize"),
       import("../src/lib/swytch/tools"),
-      import("../src/lib/clients"),
       import("../src/lib/format"),
       import("../src/lib/env"),
     ]);
@@ -34,12 +33,13 @@ async function main() {
     });
   }
 
+  const { clients } = await openFirstShop();
   const live = createIntegrations("live");
   console.log("Bahi smoke test: live, through Swytchcode\n");
   const report = await buildHealthReport(live);
   const sw = report.swytchcode;
   if (sw) {
-    console.log(`swytchcode binary: ${sw.binaryFound ? "found" : "MISSING"} | transport: ${sw.transport} | project mode: ${sw.projectMode} | tools: ${sw.toolsEnabled}/${sw.toolsExpected}`);
+    console.log(`swytchcode binary: ${sw.binaryFound ? "found" : "MISSING"} | project mode: ${sw.projectMode} | tools: ${sw.toolsEnabled}/${sw.toolsExpected}`);
     for (const p of sw.problems) console.log(`! ${p}`);
     console.log("");
   }
@@ -51,7 +51,7 @@ async function main() {
   let writeOk = true;
   if (flag("write")) {
     console.log("\n--write: PayPal draft invoice round trip");
-    const client = getClientDirectory()[0];
+    const client = clients[0];
     if (!client) throw new Error("no clients in fixtures/clients.json");
     const created = await live.paypal.createInvoice({
       clientName: client.name,

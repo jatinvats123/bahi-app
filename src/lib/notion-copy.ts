@@ -2,9 +2,11 @@ import "server-only";
 import { getEnv } from "./env";
 import { NOTION_STATUS_FROM_APP, type CallCtx, type Integrations } from "./integrations/types";
 import type { Invoice } from "./ledger";
+import { FIRST_SHOP, tenantId } from "./tenant";
 
-/** Notion is an optional copy of the ledger. Off unless a Notion ledger is configured (always on in mock mode). */
+/** Notion is an optional copy of the first shop's ledger. Off unless a Notion ledger is configured (always on in mock mode). */
 export function notionCopyOn(io: Pick<Integrations, "mode">): boolean {
+  if (tenantId() !== FIRST_SHOP) return false;
   const env = getEnv();
   return io.mode === "mock" || Boolean(env.NOTION_LEDGER_DATABASE_ID || env.NOTION_LEDGER_DATA_SOURCE_ID);
 }

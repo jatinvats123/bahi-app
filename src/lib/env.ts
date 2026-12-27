@@ -55,12 +55,12 @@ export const EnvSchema = z
     REPLAY_SPEED: z.preprocess(blankToUndefined, z.coerce.number({ error: "must be a number like 1" }).min(0.25).max(50).default(1)),
 
     SWYTCH_MODE: z.preprocess(blankToUndefined, z.enum(["live", "mock"], { error: 'must be "live" or "mock"' }).default("mock")),
-    /** cli = async spawn of the native swytchcode binary (default). sdk = @swytchcode/runtime exec() in a worker thread. */
-    SWYTCH_TRANSPORT: z.preprocess(blankToUndefined, z.enum(["cli", "sdk"], { error: 'must be "cli" or "sdk"' }).default("cli")),
     /** Absolute path to the swytchcode binary. Optional; auto-detected from the global npm install. */
     SWYTCHCODE_BIN: optionalString,
     /** Folder holding .swytchcode/. Defaults to the process working directory (the repo root). */
     SWYTCHCODE_PROJECT_DIR: optionalString,
+    /** The Swytchcode plan of this install: how many shops may connect accounts (PLAN_SHOPS). */
+    SWYTCHCODE_PLAN: z.preprocess(blankToUndefined, z.enum(["free", "pro", "business"], { error: 'must be "free", "pro" or "business"' }).default("free")),
     SWYTCH_TIMEOUT_MS: z.preprocess(blankToUndefined, z.coerce.number().int().min(1000).max(300_000).default(45_000)),
 
     APPROVAL_THRESHOLD_INR: inr(50_000),
@@ -87,8 +87,8 @@ export const EnvSchema = z
     LIVE_GUEST: z.preprocess(blankToUndefined, z.enum(["1", "0"], { error: 'must be "1" or "0"' }).default("0")).transform((v) => v === "1"),
     GUEST_RUNS_PER_IP: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(100).default(5)),
     GUEST_RUNS_PER_DAY: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(10_000).default(100)),
-    /** Password for everything except the guest pages. Required with LIVE_GUEST=1. */
-    OWNER_PASSWORD: optionalString,
+    /** Signs sessions and encrypts webhook secrets. Blank = made once and kept in data/auth-secret. */
+    AUTH_SECRET: z.preprocess(blankToUndefined, z.string().min(32, "must be 32 characters or more").optional()),
 
     /** WhatsApp through Twilio. The token here only checks webhook signatures and opens media; sending uses `swy auth connect twilio`. */
     TWILIO_ACCOUNT_SID: z.preprocess(blankToUndefined, z.string().regex(/^AC[0-9a-f]{32}$/i, "must start with AC and have 34 characters").optional()),
@@ -99,6 +99,15 @@ export const EnvSchema = z
     TWILIO_REMINDER_TEMPLATE_SID: z.preprocess(blankToUndefined, z.string().regex(/^HX[0-9a-f]{32}$/i, "must start with HX").optional()),
     /** The owner's own WhatsApp number. Only this number may give Bahi orders there. */
     OWNER_WHATSAPP: phone,
+
+    /** Our own reply model (docs in ml/README.md). Blank, down or unsure = the usual model. */
+    REPLY_MODEL_URL: z.preprocess(blankToUndefined, z.url({ error: "must be a URL like http://localhost:8080/v1" }).optional()),
+    REPLY_MODEL_NAME: withDefault("bahi-reply"),
+    REPLY_MODEL_KEY: optionalString,
+    /** Below this confidence the usual model is asked instead. */
+    REPLY_MODEL_MIN: z.preprocess(blankToUndefined, z.coerce.number().min(0).max(1).default(0.75)),
+    /** Niyam's HTTP API (GST circulars), reached through Swytchcode. Blank = no GST lookup. */
+    NIYAM_URL: z.preprocess(blankToUndefined, z.url({ error: "must be a URL like http://localhost:8000" }).optional()),
 
     NOTION_PARENT_PAGE_ID: optionalString,
     NOTION_LEDGER_DATABASE_ID: optionalString,
@@ -123,9 +132,6 @@ export const EnvSchema = z
     PAYPAL_MERCHANT_EMAIL: z.preprocess(blankToUndefined, z.email({ error: "must be an email address" }).optional()),
   })
   .superRefine((env, ctx) => {
-    if (env.LIVE_GUEST && !env.DEMO_PUBLIC && (env.OWNER_PASSWORD ?? "").length < 12) {
-      ctx.addIssue({ code: "custom", path: ["OWNER_PASSWORD"], message: "is required (12+ characters) when LIVE_GUEST=1, so visitors cannot reach the owner's console" });
-    }
     if (env.REFUND_BLOCK_THRESHOLD_INR > env.APPROVAL_THRESHOLD_INR * 10) {
       ctx.addIssue({
         code: "custom",
@@ -162,6 +168,8 @@ function lockForPublicDemo(env: Env): Env {
     GEMINI_API_KEY: undefined,
     GEMINI_API_KEY_BACKUP: undefined,
     GROQ_API_KEY: undefined,
+    REPLY_MODEL_URL: undefined,
+    NIYAM_URL: undefined,
     SWYTCHCODE_BIN: undefined,
     SWYTCHCODE_PROJECT_DIR: undefined,
     NOTION_PARENT_PAGE_ID: undefined,

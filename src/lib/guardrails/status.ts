@@ -1,9 +1,12 @@
 import "server-only";
 import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { getEnv } from "../env";
+import type { Translate } from "../i18n/core";
 import { loadSwytchProject } from "../swytch/project";
+import { currentShop, tenantDb } from "../tenant";
+import { listClients } from "../store/customers";
 import { guardrailConfig } from "./config";
+import { policiesPath } from "./sync";
 import { buildPoliciesFile, explainPolicies, type PolicyExplainer } from "./policies";
 
 export interface GuardrailStatus {
@@ -17,14 +20,16 @@ export interface GuardrailStatus {
 }
 
 /** For the Settings Guardrails panel. Never throws. */
-export async function guardrailStatus(): Promise<GuardrailStatus> {
+export async function guardrailStatus(t: Translate): Promise<GuardrailStatus> {
   const env = getEnv();
-  const cfg = guardrailConfig();
+  const mock = env.SWYTCH_MODE === "mock";
+  const cfg = await guardrailConfig(tenantDb());
+  const { approvalThresholdInr, refundBlockThresholdInr } = currentShop();
   const dir = env.SWYTCHCODE_PROJECT_DIR ?? process.cwd();
   const expected = `${JSON.stringify(buildPoliciesFile(cfg), null, 2)}\n`;
   let current = "";
   try {
-    current = await readFile(/*turbopackIgnore: true*/ path.join(dir, ".swytchcode", "integrations", "policies.json"), "utf8");
+    current = await readFile(/*turbopackIgnore: true*/ policiesPath(), "utf8");
   } catch {
     current = "";
   }
@@ -40,9 +45,9 @@ export async function guardrailStatus(): Promise<GuardrailStatus> {
     // no project: everything shows as inactive
   }
   return {
-    policies: explainPolicies({ ...cfg, recipientCount: cfg.allowedRecipients.length }).map((p) => ({ ...p, active: activeIds.has(p.id) })),
-    inSync: current === expected,
-    fileMissing: current === "",
+    policies: explainPolicies({ approvalMode: cfg.approvalMode, approvalThresholdInr, refundBlockThresholdInr, recipientCount: (await listClients()).filter((c) => c.email).length }, t).map((p) => ({ ...p, active: mock || activeIds.has(p.id) })),
+    inSync: mock || current === expected,
+    fileMissing: !mock && current === "",
     approvalMode: cfg.approvalMode,
     approvalTimeoutSec: env.APPROVAL_TIMEOUT_SEC,
     idempotency,

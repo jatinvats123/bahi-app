@@ -2,7 +2,7 @@ import "server-only";
 import type { Db } from "./db/client";
 import { istDateKey } from "./format";
 import { summarizeHisaab, type Hisaab, type Invoice } from "./ledger";
-import { listInvoices, type Workspace } from "./store/invoices";
+import { listInvoices } from "./store/invoices";
 
 /** "Aaj ka hisaab": to receive, overdue and received today, from the ledger. */
 
@@ -53,7 +53,7 @@ export function summarizeBrief(invoices: Invoice[], now: Date, mode: "live" | "m
   };
 }
 
-export async function computeBrief(db: Db, opts: { now?: Date; mode: "live" | "mock"; workspace?: Workspace }): Promise<Brief> {
+export async function computeBrief(db: Db, opts: { now?: Date; mode: "live" | "mock" }): Promise<Brief> {
   const now = opts.now ?? new Date();
-  return summarizeBrief(await listInvoices(db, { now, workspace: opts.workspace }), now, opts.mode);
+  return summarizeBrief(await listInvoices(db, { now }), now, opts.mode);
 }

@@ -42,7 +42,7 @@ export interface ToolEntry extends EntryBase {
   stamp: StampKind | null;
   policy: { decision: PolicyDecision; policyId: string; message: string; exitCode: number | null } | null;
   approval: ApprovalInfo | null;
-  result: { ok: boolean; summary: string; ms: number; retries: number; tags: string[] } | null;
+  result: { ok: boolean; summary: string; ms: number; retries: number; tags: string[]; connect?: boolean } | null;
   updatedTs: string;
 }
 
@@ -311,7 +311,7 @@ export function foldRunEvents(input: readonly RunEvent[]): RunView {
       case "tool_result": {
         const entry = tools.get(ev.callId);
         if (!entry) break;
-        entry.result = { ok: ev.ok, summary: ev.summary, ms: ev.ms, retries: ev.retries, tags: ev.tags ?? [] };
+        entry.result = { ok: ev.ok, summary: ev.summary, ms: ev.ms, retries: ev.retries, tags: ev.tags ?? [], ...(ev.connect ? { connect: true } : {}) };
         entry.updatedTs = ev.ts;
         if (entry.state !== "blocked" && entry.state !== "denied" && entry.state !== "expired") {
           entry.state = ev.ok ? "ok" : "failed";

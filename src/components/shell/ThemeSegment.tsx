@@ -2,6 +2,7 @@
 
 import { DesktopIcon, MoonIcon, SunIcon } from "@phosphor-icons/react";
 import { setThemePref, useThemePref, type ThemePref } from "./theme";
+import { useT } from "@/lib/i18n/client";
 
 const OPTIONS: { value: ThemePref; label: string; icon: typeof SunIcon }[] = [
   { value: "system", label: "System", icon: DesktopIcon },
@@ -10,9 +11,10 @@ const OPTIONS: { value: ThemePref; label: string; icon: typeof SunIcon }[] = [
 ];
 
 export function ThemeSegment() {
+  const t = useT();
   const pref = useThemePref();
   return (
-    <div role="radiogroup" aria-label="Theme" className="inline-flex rounded-bahi border border-rule bg-paper p-1">
+    <div role="radiogroup" aria-label={t("Theme")} className="inline-flex max-w-full flex-wrap rounded-bahi border border-rule bg-paper p-1">
       {OPTIONS.map(({ value, label, icon: Icon }) => {
         const checked = pref === value;
         return (
@@ -27,7 +29,7 @@ export function ThemeSegment() {
             }`}
           >
             <Icon size={15} weight={checked ? "fill" : "regular"} aria-hidden />
-            {label}
+            {t(label)}
           </button>
         );
       })}

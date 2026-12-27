@@ -1,4 +1,3 @@
-import type { z } from "zod";
 import type { ExecError } from "../swytch/errors";
 
 /**
@@ -13,20 +12,6 @@ export function success<T>(value: T, ms = 0): Outcome<T> {
 
 export function failure<T>(error: ExecError, ms = 0): Outcome<T> {
   return { ok: false, error, ms };
-}
-
-/** Parse provider JSON into a domain value; a shape mismatch becomes a provider error. */
-export function parseWith<S extends z.ZodType>(schema: S, data: unknown, what: string, ms = 0): Outcome<z.infer<S>> {
-  const parsed = schema.safeParse(data);
-  if (parsed.success) return success(parsed.data, ms);
-  const issue = parsed.error.issues[0];
-  return failure(
-    {
-      kind: "provider",
-      message: `Unexpected ${what} response${issue ? ` (${issue.path.join(".") || "root"}: ${issue.message})` : ""}`,
-    },
-    ms,
-  );
 }
 
 /** Chain: run `next` only when `o` succeeded, adding up the time. */

@@ -7,6 +7,7 @@ import { CopyId } from "@/components/ui/CopyId";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { formatDateIST, formatINR } from "@/lib/format";
 import { INVOICE_STATUS_LABEL, isOpen, type Invoice, type InvoiceStatus } from "@/lib/ledger";
+import { useT } from "@/lib/i18n/client";
 
 const STATUS_TONE: Record<InvoiceStatus, ChipTone> = {
   paid: "paid",
@@ -38,14 +39,15 @@ function keyDate(key: string): string {
 }
 
 function DueCell({ inv, today }: { inv: Invoice; today: string }) {
+  const t = useT();
   if (inv.status === "paid" && inv.paidOn) {
-    return <span className="text-paid-ink">{inv.paidOn === today ? "Aaj mila" : `${keyDate(inv.paidOn)} ko mila`}</span>;
+    return <span className="text-paid-ink">{inv.paidOn === today ? t("Aaj mila") : t("{v1} ko mila", { v1: keyDate(inv.paidOn) })}</span>;
   }
   const late = dayDiff(inv.dueOn, today);
   if (inv.status === "overdue" && late > 0) {
     return (
       <span>
-        <span className="font-semibold text-blocked-ink">{late} din late</span>
+        <span className="font-semibold text-blocked-ink">{t("{n} din late", { n: late })}</span>
         <span className="num ml-1.5 text-[11.5px] text-ink-faint-text">{keyDate(inv.dueOn)}</span>
       </span>
     );
@@ -54,8 +56,9 @@ function DueCell({ inv, today }: { inv: Invoice; today: string }) {
 }
 
 function PartPaid({ inv }: { inv: Invoice }) {
+  const t = useT();
   if (!inv.paidInr || inv.paidInr >= inv.amountInr) return null;
-  return <span className="num block text-[11.5px] text-paid-ink">{formatINR(inv.paidInr)} mila</span>;
+  return <span className="num block text-[11.5px] text-paid-ink">{t("{amount} mila", { amount: formatINR(inv.paidInr) })}</span>;
 }
 
 function matches(inv: Invoice, q: string): boolean {
@@ -70,7 +73,8 @@ function matches(inv: Invoice, q: string): boolean {
 }
 
 function Links({ inv }: { inv: Invoice }) {
-  if (!inv.payUrl) return <span className="text-ink-faint-text">Nahi</span>;
+  const t = useT();
+  if (!inv.payUrl) return <span className="text-ink-faint-text">{t("Nahi")}</span>;
   const paypal = inv.provider === "paypal";
   const IconCmp = paypal ? PaypalLogoIcon : CurrencyInrIcon;
   return (
@@ -79,16 +83,17 @@ function Links({ inv }: { inv: Invoice }) {
       target="_blank"
       rel="noreferrer"
       className="inline-flex items-center gap-1 rounded text-[12.5px] font-semibold text-bahi-ink underline-offset-4 hover:underline"
-      aria-label={`${paypal ? "PayPal sandbox invoice" : "Razorpay payment link"} ${inv.id} (naye tab mein)`}
+      aria-label={t("{v1} {id} (naye tab mein)", { v1: paypal ? "PayPal sandbox invoice" : "Razorpay payment link", id: inv.id })}
     >
       <IconCmp size={14} weight="duotone" aria-hidden />
-      {paypal ? "PayPal" : "Razorpay"}
+      {paypal ? t("PayPal") : t("Razorpay")}
       <ArrowSquareOutIcon size={12} aria-hidden />
     </a>
   );
 }
 
 export function LedgerTable({ invoices, today }: { invoices: Invoice[]; today: string }) {
+  const t = useT();
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const q = useDeferredValue(query.trim());
@@ -99,17 +104,17 @@ export function LedgerTable({ invoices, today }: { invoices: Invoice[]; today: s
   return (
     <div>
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div role="group" aria-label="Status filter" className="flex flex-wrap gap-2">
+        <div role="group" aria-label={t("Status filter")} className="flex flex-wrap gap-2">
           {FILTERS.map((f) => (
             <ChipButton key={f.id} pressed={filter === f.id} onClick={() => setFilter(f.id)}>
-              {f.label}
+              {t(f.label)}
               <span className="num text-[11px] opacity-75">{searched.filter(f.match).length}</span>
             </ChipButton>
           ))}
         </div>
         <div className="w-full lg:w-[300px]">
           <label htmlFor="ledger-search" className="mb-1.5 block text-[13px] font-semibold text-ink-soft">
-            Dhoondho
+            {t("Dhoondho")}
           </label>
           <div className="relative">
             <MagnifyingGlassIcon size={16} aria-hidden className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-faint-text" />
@@ -118,7 +123,7 @@ export function LedgerTable({ invoices, today }: { invoices: Invoice[]; today: s
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Client, kaam ya invoice"
+              placeholder={t("Client, kaam ya invoice")}
               autoComplete="off"
               className="h-10 w-full rounded-bahi border border-rule bg-paper-raised pr-9 pl-9 text-sm text-ink placeholder:text-ink-faint-text focus-visible:border-ink-faint [&::-webkit-search-cancel-button]:hidden"
             />
@@ -126,7 +131,7 @@ export function LedgerTable({ invoices, today }: { invoices: Invoice[]; today: s
               <button
                 type="button"
                 onClick={() => setQuery("")}
-                aria-label="Search saaf karo"
+                aria-label={t("Search saaf karo")}
                 className="absolute top-1/2 right-2 flex size-6 -translate-y-1/2 items-center justify-center rounded text-ink-soft hover:text-ink"
               >
                 <XIcon size={14} weight="bold" aria-hidden />
@@ -138,7 +143,7 @@ export function LedgerTable({ invoices, today }: { invoices: Invoice[]; today: s
 
       {rows.length === 0 ? (
         <div className="mt-6 border-y border-rule py-8 text-center">
-          <p className="text-sm text-ink-soft">{q ? `"${q}" se koi invoice nahi mila.` : "Is filter mein koi invoice nahi."}</p>
+          <p className="text-sm text-ink-soft">{q ? t("\"{q}\" se koi invoice nahi mila.", { q }) : t("Is filter mein koi invoice nahi.")}</p>
           {q || filter !== "all" ? (
             <button
               type="button"
@@ -148,7 +153,7 @@ export function LedgerTable({ invoices, today }: { invoices: Invoice[]; today: s
               }}
               className="mt-2 rounded text-[13px] font-semibold text-bahi-ink underline-offset-4 hover:underline"
             >
-              Sab dikhao
+              {t("Sab dikhao")}
             </button>
           ) : null}
         </div>
@@ -157,17 +162,17 @@ export function LedgerTable({ invoices, today }: { invoices: Invoice[]; today: s
           {/* md and up: ruled table */}
           <div className="paper-card mt-5 hidden overflow-x-auto md:block">
             <Table>
-              <caption className="sr-only">Invoices, filter: {active.label}</caption>
+              <caption className="sr-only">{t("Invoices, filter:")} {t(active.label)}</caption>
               <THead>
                 <tr>
-                  <TH className="pl-4">Invoice</TH>
-                  <TH>Client</TH>
-                  <TH>Kaam</TH>
-                  <TH className="text-right">Amount</TH>
-                  <TH>Status</TH>
-                  <TH>Due</TH>
-                  <TH>Reminder</TH>
-                  <TH className="pr-4">Links</TH>
+                  <TH className="pl-4">{t("Invoice")}</TH>
+                  <TH>{t("Client")}</TH>
+                  <TH>{t("Kaam")}</TH>
+                  <TH className="text-right">{t("Amount")}</TH>
+                  <TH>{t("Status")}</TH>
+                  <TH>{t("Due")}</TH>
+                  <TH>{t("Reminder")}</TH>
+                  <TH className="pr-4">{t("Links")}</TH>
                 </tr>
               </THead>
               <TBody>
@@ -189,7 +194,7 @@ export function LedgerTable({ invoices, today }: { invoices: Invoice[]; today: s
                       <PartPaid inv={inv} />
                     </TD>
                     <TD>
-                      <Chip tone={STATUS_TONE[inv.status]}>{INVOICE_STATUS_LABEL[inv.status]}</Chip>
+                      <Chip tone={STATUS_TONE[inv.status]}>{t(INVOICE_STATUS_LABEL[inv.status])}</Chip>
                     </TD>
                     <TD className="whitespace-nowrap">
                       <DueCell inv={inv} today={today} />
@@ -198,7 +203,7 @@ export function LedgerTable({ invoices, today }: { invoices: Invoice[]; today: s
                       {inv.lastReminderOn ? (
                         <span className="num text-[12.5px] text-ink-soft">{keyDate(inv.lastReminderOn)}</span>
                       ) : (
-                        <span className="text-ink-faint-text">Nahi</span>
+                        <span className="text-ink-faint-text">{t("Nahi")}</span>
                       )}
                     </TD>
                     <TD className="pr-4 whitespace-nowrap">
@@ -222,7 +227,7 @@ export function LedgerTable({ invoices, today }: { invoices: Invoice[]; today: s
                   <span className="num shrink-0 text-[15px] font-semibold text-ink">{formatINR(inv.amountInr)}</span>
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px]">
-                  <Chip tone={STATUS_TONE[inv.status]}>{INVOICE_STATUS_LABEL[inv.status]}</Chip>
+                  <Chip tone={STATUS_TONE[inv.status]}>{t(INVOICE_STATUS_LABEL[inv.status])}</Chip>
                   <DueCell inv={inv} today={today} />
                   <PartPaid inv={inv} />
                   <span className="inline-flex items-center gap-0.5">

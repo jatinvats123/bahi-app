@@ -12,6 +12,51 @@ Running log across phases. Update at the end of every phase (see CLAUDE.md secti
 - [-] 6. Laya System-1 layer (optional): **skipped** by decision (26 Sep); Laya removed from UI, env and docs
 - [x] **7. Demo hardening and submission** (26 Sep 2026): `demo:reset`, failure drills, network hardening, README + architecture diagram, runbook, pitch; S1-S6 verified live after a reset
 
+## Upgrade phase 3: product and custom model (27 Dec 2026)
+
+### Done
+
+- **Accounts**: Better Auth (email and password, sessions in Postgres), roles owner and staff, one-time staff links. The shop id comes only from session -> `members` row and travels in `src/lib/tenant.ts`; without a shop the code throws. Every table has a shop column without a default, so a write that forgets it does not compile. `OWNER_PASSWORD` is gone.
+- **Per shop**: `--tenant` on every Swytchcode call, connect / key / disconnect in Settings, a connect button when an account is missing (no retries, a failed job goes to the owner at once), a clear message when the plan's shop limit is reached, own Razorpay webhook address and secret, own limits and customer lists inside `policies.json` through `$tenant`, own adapters (label, channel and ledger ids were cached per process before and would have leaked).
+- **Onboarding** in 4 steps, CSV and Excel import with preview, export as CSV and Tally XML. Reminders for imported old bills are off unless ticked.
+- **Trust page**: 7 days from the Swytchcode log, no names, numbers, amounts or messages; limits up to ₹2,00,000 (approval) and ₹25,000 (refund).
+- **Reply model**: `ml/` (612 generated replies, 150 held out first, Adaption scripts, evaluation), consent and anonymised corrections, `REPLY_MODEL_URL` with fallback.
+- **Commands**: 100 in `fixtures/commands.csv`. 75 -> 99 of 100 (`docs/COMMANDS.md`).
+- **Also**: `/pricing` from `src/lib/plans.ts`, Hinglish / English / Hindi (708 texts, `npm run check:text`), GST lookup through Swytchcode (`niyam.circular.search`, MCP dependency removed), reusable `policies/india-smb/`, run history in Postgres.
+- **Removed**: the unused SDK transport and `@swytchcode/runtime`, demo player, Audit tab (now Trust), scripts approve, smoke-niyam and seed-gmail.
+
+### Verified live (Docker, CLI 2.28.5, Razorpay test mode, own database)
+
+- Two shops signed up, connected and made a real test link each. B stayed "not connected" after A connected. A wrong key was refused. A could not use B's customer. Every line of the audit log had a `tenant_id`.
+- `policies:sync --probe`: all 21 decisions match the kernel; the `$tenant` tests in the file pass in desk and native mode.
+- Unit 284, e2e 30, build, contrast; every page at 360 px in English (light) and Hindi (dark), no overflow or console errors.
+
+### Real numbers
+
+- Replies (150 held out, labels not yet checked by hand): rules 48.7%, Bahi's prompt on `gemini-3.1-flash-lite` 93.3% (25 per request, 826 ms for one). `gemini-3.6-flash` hung all day and the other two chain models ran out of quota, so the default chain itself is not measured yet.
+- Commands: the first 75 included 13 lines the model skipped in a long list. Real fixes: amounts in Hindi script, "paid" and "refund" in Hindi script, orders that stopped at a lookup. Part of the gain is a clearer test instruction. The model plans in lists; it is not the full step-by-step agent.
+
+### Decisions
+
+- Base model `Qwen/Qwen3.5-9B`: the 4B is hosted nowhere and does not fit in this laptop's memory.
+- PayPal is not offered to shops: Swytchcode returns no sign-in settings for it on the Free plan.
+- WhatsApp and the Notion copy stay with the first shop (one Twilio number, one ledger id).
+- Text Bahi writes into decisions and the "Kyun?" lines stays Hinglish in every interface language.
+
+### Known issues
+
+- **PayPal in live mode stopped for the first shop too**: calls now run as the shop, and a shop never falls back to the account in `PAYPAL_API_KEY`.
+- The untrained and trained small models are not measured: no `ADAPTION_API_KEY`.
+- Not tested: Gmail and Slack sign-in to the end (the links are made), the plan-limit message with a real full plan, the Tally file in Tally, a real webhook on the per-shop address, Niyam's real server (a stand-in answered).
+- No password reset by email; the server admin runs `npm run shop -- password <email>`. Email addresses are not verified.
+- An approval stamp in desk mode is written by code but not verifiable by Swytchcode (unchanged).
+
+### Manual steps for Jatin
+
+1. Before rebuilding the live server: it runs the migration, and Razorpay is connected again per shop by the entrypoint. Then sign up and run `docker compose exec bahi npm run shop -- claim <your email>`. Connect Gmail and Slack again in Settings.
+2. Check the 150 labels in `ml/data/holdout.csv` and the 100 commands in `fixtures/commands.csv`.
+3. Put `ADAPTION_API_KEY` in `.env.local` and follow `ml/README.md`.
+
 ## Upgrade phase 2: collections agent (27 Dec 2026)
 
 ### Done

@@ -11,6 +11,8 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    // Reuse transformed files between runs.
+    fsModuleCache: true,
     include: ["src/**/*.test.ts", "test/**/*.test.ts"],
   },
 });

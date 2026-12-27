@@ -20,8 +20,3 @@ export function paypalToInr(amount: number, currency: string, cfg: CurrencyConfi
   if (currency === "USD") return Math.round(amount * cfg.inrPerUsd);
   return Math.round(amount);
 }
-
-/** "$180.72" for the honest sandbox note. */
-export function formatUsd(amount: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount);
-}

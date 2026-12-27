@@ -1,3 +1,6 @@
+"use client";
+
+import { useT } from "@/lib/i18n/client";
 import { ModeBadge } from "./ModeBadge";
 import { NavLinks } from "./NavLinks";
 import { ThemeToggle } from "./ThemeToggle";
@@ -5,9 +8,10 @@ import { Wordmark } from "./Wordmark";
 
 /** Mobile (< 768px): the cloth becomes a bottom bar; wordmark and theme move to a slim top bar. */
 export function BottomBar() {
+  const t = useT();
   return (
     <nav
-      aria-label="Main"
+      aria-label={t("Main")}
       className="bahi-cloth fixed inset-x-0 bottom-0 z-30 pb-[env(safe-area-inset-bottom)] md:hidden [&::after]:inset-[5px]"
     >
       <NavLinks variant="bottom" />

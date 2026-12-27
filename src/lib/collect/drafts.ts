@@ -2,13 +2,12 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
 import { generateText, Output } from "ai";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { amountMismatch, extractAmounts } from "../agent/amount";
 import { AGENT_PROVIDER_OPTIONS, createFallbackModel, modelCandidatesFromEnv } from "../agent/model";
 import { resolveClient } from "../agent/resolve-client";
 import { createAgentTools, createRunState } from "../agent/tools";
-import { getClientDirectory } from "../clients";
 import type { Db } from "../db/client";
 import { decisions, type DecisionRow } from "../db/schema";
 import { getEnv } from "../env";
@@ -18,7 +17,8 @@ import { getApprovalStore } from "../guardrails/approvals";
 import type { Integrations } from "../integrations/types";
 import { getRunBus } from "../store/run-bus";
 import { createRunPersister } from "../store/run-persister";
-import { asTenant } from "../tenant";
+import { listClients } from "../store/customers";
+import { currentShop, tenantId } from "../tenant";
 import { askOwner } from "./books";
 import { modelAllowed } from "./classify";
 import { resolveDatePhrase } from "./dates";
@@ -86,10 +86,10 @@ export async function readMedia(bytes: Uint8Array, mediaType: string, model?: La
 }
 
 /** Check what the model read against the client list, the amount parser and the calendar. */
-export function toDraft(read: MediaRead, source: Draft["source"], now: Date): Draft {
+export async function toDraft(read: MediaRead, source: Draft["source"], now: Date): Promise<Draft> {
   const uncertain = new Set<DraftField>(read.unsure);
   const today = dayKey(now);
-  const found = read.client.trim() ? resolveClient(getClientDirectory(), read.client) : null;
+  const found = read.client.trim() ? resolveClient(await listClients(), read.client) : null;
   const client = found?.status === "matched" ? found.client : null;
   if (!client) uncertain.add("client");
 
@@ -144,57 +144,59 @@ export type ConfirmedDraft = z.infer<typeof ConfirmedDraftSchema>;
  * The owner said yes: create and send it with the same tool the agent uses, so policies, approval,
  * duplicate check and history all apply. Shows up in Activity like any other run.
  */
-export function issueDraft(db: Db, io: Integrations, d: ConfirmedDraft, now = new Date()): Promise<{ ok: boolean; message: string }> {
-  return asTenant({ workspace: "owner", db }, async () => {
-    const env = getEnv();
-    const client = getClientDirectory().find((c) => c.id === d.clientId);
-    if (!client) return { ok: false, message: "Ye client list mein nahi hai." };
-    const inDays = dayDiff(dayKey(now), d.dueOn);
-    if (inDays < 0 || inDays > 90) return { ok: false, message: "Due date aaj se 90 din ke andar honi chahiye." };
+export async function issueDraft(db: Db, io: Integrations, d: ConfirmedDraft, now = new Date()): Promise<{ ok: boolean; message: string }> {
+  const env = getEnv();
+  const shop = currentShop();
+  const clients = await listClients(db);
+  const client = clients.find((c) => c.id === d.clientId);
+  if (!client) return { ok: false, message: "Ye client list mein nahi hai." };
+  const inDays = dayDiff(dayKey(now), d.dueOn);
+  if (inDays < 0 || inDays > 90) return { ok: false, message: "Due date aaj se 90 din ke andar honi chahiye." };
 
-    const runId = `run_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`;
-    const command = `${client.name} ko ${d.description} ke liye ${formatINR(d.amountInr)} ka invoice, due ${day(d.dueOn)}`;
-    const abort = new AbortController();
-    const persister = createRunPersister();
-    const bus = getRunBus();
-    bus.start(runId, abort);
-    let seq = 0;
-    const emit = (draft: RunEventDraft) => {
-      const event = { ...draft, runId, seq: ++seq, ts: new Date().toISOString() } as RunEvent;
-      persister.add(event);
-      bus.publish(runId, event);
-    };
-    try {
-      emit({ type: "run_started", command, inputMode: "text", mode: io.mode });
-      const tools = createAgentTools({
-        integrations: io,
-        db,
-        emit,
-        command,
-        clients: getClientDirectory(),
-        config: { businessName: env.BUSINESS_NAME, approvalThresholdInr: env.APPROVAL_THRESHOLD_INR, opsChannel: env.SLACK_OPS_CHANNEL, approvalsChannel: env.SLACK_APPROVALS_CHANNEL },
-        now: () => now,
-        signal: abort.signal,
-        state: createRunState(),
-        runId,
-        approvals: { store: getApprovalStore(), timeoutMs: env.APPROVAL_TIMEOUT_SEC * 1000, dashboardUrl: env.BAHI_PUBLIC_URL.replace(/\/$/, "") },
-      });
-      const r = (await tools.create_and_send_invoice.execute!({ clientId: client.id, amountInr: d.amountInr, description: d.description, dueInDays: inDays }, { toolCallId: runId, messages: [], context: undefined as never })) as { ok: boolean; status?: string; message?: string; invoiceId?: string };
-      const message = !r.ok
-        ? `Nahi bheja: ${r.message ?? "kuch gadbad hui"}`
-        : r.status === "sent" ? `${client.name} ko ${formatINR(d.amountInr)} ka invoice bhej diya (${r.invoiceId}), due ${day(d.dueOn)}.`
-        : r.status === "already_done" ? `Ye invoice aaj pehle hi ban chuka hai (${r.invoiceId}).`
-        : `Approval ka intezaar hai (${r.invoiceId}).`;
-      emit({ type: "final", summary: message });
-      return { ok: r.ok, message };
-    } finally {
-      await persister.flush();
-      bus.finish(runId);
-    }
-  });
+  const runId = `run_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`;
+  const command = `${client.name} ko ${d.description} ke liye ${formatINR(d.amountInr)} ka invoice, due ${day(d.dueOn)}`;
+  const abort = new AbortController();
+  const persister = createRunPersister();
+  const bus = getRunBus();
+  bus.start(runId, abort);
+  let seq = 0;
+  const emit = (draft: RunEventDraft) => {
+    const event = { ...draft, runId, seq: ++seq, ts: new Date().toISOString() } as RunEvent;
+    persister.add(event);
+    bus.publish(runId, event);
+  };
+  try {
+    emit({ type: "run_started", command, inputMode: "text", mode: io.mode });
+    const tools = createAgentTools({
+      integrations: io,
+      db,
+      emit,
+      command,
+      // Only the owner can say yes to a draft (decide.ts).
+      by: "owner",
+      clients,
+      config: { businessName: shop.name, approvalThresholdInr: shop.approvalThresholdInr, opsChannel: shop.slackOps, approvalsChannel: shop.slackApprovals },
+      now: () => now,
+      signal: abort.signal,
+      state: createRunState(),
+      runId,
+      approvals: { store: getApprovalStore(), timeoutMs: env.APPROVAL_TIMEOUT_SEC * 1000, dashboardUrl: env.BAHI_PUBLIC_URL.replace(/\/$/, "") },
+    });
+    const r = (await tools.create_and_send_invoice.execute!({ clientId: client.id, amountInr: d.amountInr, description: d.description, dueInDays: inDays }, { toolCallId: runId, messages: [], context: undefined as never })) as { ok: boolean; status?: string; message?: string; invoiceId?: string };
+    const message = !r.ok
+      ? `Nahi bheja: ${r.message ?? "kuch gadbad hui"}`
+      : r.status === "sent" ? `${client.name} ko ${formatINR(d.amountInr)} ka invoice bhej diya (${r.invoiceId}), due ${day(d.dueOn)}.`
+      : r.status === "already_done" ? `Ye invoice aaj pehle hi ban chuka hai (${r.invoiceId}).`
+      : `Approval ka intezaar hai (${r.invoiceId}).`;
+    emit({ type: "final", summary: message });
+    return { ok: r.ok, message };
+  } finally {
+    await persister.flush();
+    bus.finish(runId);
+  }
 }
 
 /** Put a draft back in front of the owner when sending it did not work. */
 export async function reopenDraft(db: Db, id: string, problem: string): Promise<void> {
-  await db.update(decisions).set({ status: "open", answer: null, decidedAt: null, detail: problem }).where(eq(decisions.id, id));
+  await db.update(decisions).set({ status: "open", answer: null, decidedAt: null, detail: problem }).where(and(eq(decisions.id, id), eq(decisions.workspace, tenantId())));
 }

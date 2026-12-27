@@ -1,5 +1,5 @@
 import "server-only";
-import { getEnv } from "../../env";
+import { currentShop } from "../../tenant";
 import { liveCall } from "../live-call";
 import { failure, success, type Outcome } from "../result";
 import type { CallCtx, SlackAdapter, SlackPost } from "../types";
@@ -64,11 +64,8 @@ export function createSlackLive(): SlackAdapter {
 
   return {
     resolveChannel,
-    postOps: (text, ctx) => post(getEnv().SLACK_OPS_CHANNEL, text, ctx),
-    postAlert: (text, ctx) => {
-      const env = getEnv();
-      return post(env.SLACK_ALERTS_CHANNEL ?? env.SLACK_OPS_CHANNEL, text, ctx, "alert");
-    },
-    postApproval: (text, ctx) => post(getEnv().SLACK_APPROVALS_CHANNEL, text, ctx, "approval"),
+    postOps: (text, ctx) => post(currentShop().slackOps, text, ctx),
+    postAlert: (text, ctx) => post(currentShop().slackAlerts, text, ctx, "alert"),
+    postApproval: (text, ctx) => post(currentShop().slackApprovals, text, ctx, "approval"),
   };
 }

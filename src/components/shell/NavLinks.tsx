@@ -1,8 +1,9 @@
 "use client";
 
-import { BookOpenTextIcon, ClockCounterClockwiseIcon, GearSixIcon, MicrophoneStageIcon, type Icon } from "@phosphor-icons/react";
+import { BookOpenTextIcon, ClockCounterClockwiseIcon, GearSixIcon, MicrophoneStageIcon, ShieldCheckIcon, type Icon } from "@phosphor-icons/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useT } from "@/lib/i18n/client";
 
 interface NavItem {
   href: string;
@@ -15,6 +16,7 @@ export const NAV: NavItem[] = [
   { href: "/", label: "Command", hint: "Hukum", icon: MicrophoneStageIcon },
   { href: "/ledger", label: "Ledger", hint: "Khata", icon: BookOpenTextIcon },
   { href: "/activity", label: "Activity", hint: "Kaam ka record", icon: ClockCounterClockwiseIcon },
+  { href: "/trust", label: "Trust", hint: "Bharosa", icon: ShieldCheckIcon },
   { href: "/settings", label: "Settings", hint: "Setup", icon: GearSixIcon },
 ];
 
@@ -24,10 +26,11 @@ function isActive(pathname: string, href: string): boolean {
 
 export function NavLinks({ variant }: { variant: "sidebar" | "bottom" }) {
   const pathname = usePathname();
+  const t = useT();
 
   if (variant === "bottom") {
     return (
-      <ul className="grid grid-cols-4">
+      <ul className="grid grid-cols-5">
         {NAV.map(({ href, label, icon: Icon }) => {
           const active = isActive(pathname, href);
           return (
@@ -42,7 +45,7 @@ export function NavLinks({ variant }: { variant: "sidebar" | "bottom" }) {
                 <span className={`flex h-7 w-12 items-center justify-center rounded-full ${active ? "bg-cloth-ink/15" : ""}`}>
                   <Icon size={21} weight={active ? "fill" : "regular"} aria-hidden />
                 </span>
-                {label}
+                {t(label)}
               </Link>
             </li>
           );
@@ -67,8 +70,8 @@ export function NavLinks({ variant }: { variant: "sidebar" | "bottom" }) {
               {active ? <span aria-hidden className="absolute top-2 bottom-2 -left-[3px] w-[3px] rounded-full bg-cloth-stitch" /> : null}
               <Icon size={20} weight={active ? "fill" : "regular"} aria-hidden />
               <span className="flex flex-col leading-tight">
-                <span className="text-[14.5px] font-semibold">{label}</span>
-                <span className="text-[11.5px] text-cloth-ink-soft">{hint}</span>
+                <span className="text-[14.5px] font-semibold">{t(label)}</span>
+                <span className="text-[11.5px] text-cloth-ink-soft">{t(hint)}</span>
               </span>
             </Link>
           </li>

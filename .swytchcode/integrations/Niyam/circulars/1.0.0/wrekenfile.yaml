@@ -1,0 +1,31 @@
+VERSION: 2.0.2
+# Hand-written Swytchcode provider for the one Niyam call Bahi makes (GET /search,
+# https://github.com/jatinvats123/niyam/blob/main/niyam/api.py). Read-only, no key.
+# The address comes from NIYAM_URL: npm run policies:sync writes it into manifest.json.
+DEFAULTS:
+  w_base_url: http://localhost:8000
+METHODS:
+  niyam.circular.search:
+    SUMMARY: Search the CBIC GST circulars
+    DESC: Returns the passages of official CBIC GST circulars that best match a question, with circular number, date and pages.
+    HTTP:
+      METHOD: GET
+      ENDPOINT: /search
+      ACCEPT: application/json
+    EXECUTION:
+      KIND: http
+      MODE: sync
+    INPUTS:
+      - q:
+          TYPE: STRING
+          REQUIRED: true
+          LOCATION: query
+      - k:
+          TYPE: INT
+          REQUIRED: false
+          LOCATION: query
+    RETURNS:
+      - RETURNTYPE: OBJECT
+        RETURNVAR: passages
+        STATUS: 200
+    CANONICAL_ID: niyam.circular.search

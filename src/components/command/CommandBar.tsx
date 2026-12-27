@@ -4,6 +4,7 @@ import { ArrowRightIcon, MicrophoneIcon, SpeakerHighIcon, SpeakerSlashIcon, Stop
 import type { FormEvent, KeyboardEvent, Ref } from "react";
 import { Button } from "@/components/ui/Button";
 import { VOICE_LANGS, type VoiceLang } from "@/hooks/voice-prefs";
+import { useT } from "@/lib/i18n/client";
 
 export type MicState = "idle" | "listening" | "processing";
 
@@ -25,6 +26,7 @@ export interface SpeakerControls {
 }
 
 function MicButton({ state, onToggle, attachLevel }: Pick<MicControls, "state" | "onToggle" | "attachLevel">) {
+  const t = useT();
   const listening = state === "listening";
   const processing = state === "processing";
   return (
@@ -42,9 +44,9 @@ function MicButton({ state, onToggle, attachLevel }: Pick<MicControls, "state" |
         aria-pressed={listening}
         data-testid="mic-button"
         data-state={state}
-        aria-label={listening ? "Sunna band karo" : processing ? "Samajh raha hoon" : "Bol ke batao"}
+        aria-label={listening ? t("Sunna band karo") : processing ? t("Samajh raha hoon") : t("Bol ke batao")}
         aria-describedby="mic-status"
-        title="Bol ke batao (Space dabakar rakho)"
+        title={t("Bol ke batao (Space dabakar rakho)")}
         className={`relative inline-flex size-14 items-center justify-center rounded-full bg-bahi-fill text-on-bahi shadow-[inset_0_-2px_0_rgb(0_0_0/0.22),0_6px_16px_-8px_rgb(142_27_23/0.7)] transition-transform duration-150 active:scale-[0.97] disabled:cursor-progress ${
           listening ? "ring-2 ring-bahi/40 ring-offset-2 ring-offset-paper-raised" : ""
         }`}
@@ -100,6 +102,7 @@ export function CommandBar({
   /** Up arrow in an empty box: returns an earlier command, or null. */
   onRecall?: () => string | null;
 }) {
+  const t = useT();
   function submit(e?: FormEvent) {
     e?.preventDefault();
     const text = value.trim();
@@ -134,7 +137,7 @@ export function CommandBar({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder="Jaise: Verma ko 80,000 ka invoice bhejo"
+          placeholder={t("Jaise: Verma ko 80,000 ka invoice bhejo")}
           autoComplete="off"
           spellCheck={false}
           aria-describedby="mic-status"
@@ -145,19 +148,19 @@ export function CommandBar({
           <>
             <Button variant="secondary" size="lg" onClick={onStop} className="max-sm:hidden">
               <StopCircleIcon size={18} weight="fill" aria-hidden className="text-bahi-ink" />
-              Roko
+              {t("Roko")}
             </Button>
-            <Button variant="secondary" size="lg" onClick={onStop} className="w-12 px-0 sm:hidden" aria-label="Roko">
+            <Button variant="secondary" size="lg" onClick={onStop} className="w-12 px-0 sm:hidden" aria-label={t("Roko")}>
               <StopCircleIcon size={20} weight="fill" aria-hidden className="text-bahi-ink" />
             </Button>
           </>
         ) : (
           <>
             <Button type="submit" variant="primary" size="lg" className="max-sm:hidden">
-              Bhejo
+              {t("Bhejo")}
               <ArrowRightIcon size={18} weight="bold" aria-hidden />
             </Button>
-            <Button type="submit" variant="primary" size="lg" className="w-12 px-0 sm:hidden" aria-label="Bhejo">
+            <Button type="submit" variant="primary" size="lg" className="w-12 px-0 sm:hidden" aria-label={t("Bhejo")}>
               <ArrowRightIcon size={20} weight="bold" aria-hidden />
             </Button>
           </>
@@ -165,13 +168,13 @@ export function CommandBar({
       </form>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 pl-1">
         <p id="mic-status" aria-live="polite" className="min-w-0 text-[13px] text-ink-soft">
-          {statusLine(Boolean(busy), mic)}
+          {t(statusLine(Boolean(busy), mic))}
         </p>
         <div className="flex items-center gap-1">
           {mic.supported ? (
             <label className="inline-flex items-center gap-1.5 rounded-bahi px-1.5 py-1 text-[12.5px] text-ink-soft">
-              <span className="sr-only">Awaaz ki bhasha</span>
-              <span aria-hidden>Bhasha</span>
+              <span className="sr-only">{t("Awaaz ki bhasha")}</span>
+              <span aria-hidden>{t("Bhasha")}</span>
               <select
                 value={mic.lang}
                 title={VOICE_LANGS.find((l) => l.id === mic.lang)?.hint || undefined}
@@ -194,11 +197,11 @@ export function CommandBar({
               onClick={speaker.onToggleMute}
               aria-pressed={speaker.muted}
               data-testid="mute-toggle"
-              title={speaker.muted ? "Jawab bol ke sunaye (abhi band)" : "Jawab bolna band karein"}
+              title={speaker.muted ? t("Jawab bol ke sunaye (abhi band)") : t("Jawab bolna band karein")}
               className="inline-flex items-center gap-1.5 rounded-bahi px-2 py-1 text-[12.5px] font-semibold text-ink-soft transition-colors hover:bg-paper-sunk hover:text-ink"
             >
               {speaker.muted ? <SpeakerSlashIcon size={16} weight="bold" aria-hidden /> : <SpeakerHighIcon size={16} weight="bold" aria-hidden />}
-              {speaker.muted ? "Awaaz band" : "Awaaz chalu"}
+              {speaker.muted ? t("Awaaz band") : t("Awaaz chalu")}
             </button>
           ) : null}
         </div>

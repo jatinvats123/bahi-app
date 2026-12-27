@@ -8,6 +8,7 @@ import { Stamp } from "@/components/ui/Stamp";
 import type { ApprovalStatus } from "@/lib/events";
 import { formatINR, formatTimeIST } from "@/lib/format";
 import type { StampKind } from "@/lib/run-reducer";
+import { useT } from "@/lib/i18n/client";
 
 /** What the card needs; filled from a timeline entry or from GET /api/approvals. */
 export interface ApprovalCardData {
@@ -52,6 +53,7 @@ export function ApprovalCard({
   onDecided,
   readOnly = false,
   path = "/api/approvals",
+  ownerOnly = false,
 }: {
   data: ApprovalCardData;
   compact?: boolean;
@@ -59,14 +61,17 @@ export function ApprovalCard({
   /** A recorded run: the decision comes from the recording, so no buttons. */
   readOnly?: boolean;
   path?: string;
+  /** The person looking is staff: they see it, the owner decides. */
+  ownerOnly?: boolean;
 }) {
+  const t = useT();
   const [busy, setBusy] = useState<"approve" | "deny" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [localStatus, setLocalStatus] = useState<ApprovalStatus | null>(null);
   const status = data.status !== "pending" ? data.status : (localStatus ?? "pending");
   const pending = status === "pending";
   const countdown = useCountdown(data.expiresAt, pending);
-  const canDecide = pending && !readOnly && data.via !== "swytchcode" && Boolean(data.approvalId);
+  const canDecide = pending && !readOnly && !ownerOnly && data.via !== "swytchcode" && Boolean(data.approvalId);
 
   async function decide(decision: "approve" | "deny") {
     if (!data.approvalId) return;
@@ -80,14 +85,14 @@ export function ApprovalCard({
       });
       const body = (await res.json().catch(() => null)) as { error?: string; record?: { status: ApprovalStatus } | null } | null;
       if (!res.ok) {
-        setProblem(body?.error ?? "Faisla save nahi hua. Dobara koshish karein.");
+        setProblem(body?.error ?? t("Faisla save nahi hua. Dobara koshish karein."));
         if (body?.record?.status && body.record.status !== "pending") setLocalStatus(body.record.status);
       } else {
         setLocalStatus(decision === "approve" ? "approved" : "denied");
         onDecided?.();
       }
     } catch {
-      setProblem("Server tak pahunch nahi paaye.");
+      setProblem(t("Server tak pahunch nahi paaye."));
     } finally {
       setBusy(null);
     }
@@ -111,8 +116,8 @@ export function ApprovalCard({
             {data.policyId}
           </Chip>
         ) : null}
-        {data.channel.startsWith("#") ? <Chip mono>Slack {data.channel}</Chip> : null}
-        {countdown ? <Chip tone="pending" mono>{countdown} baaki</Chip> : null}
+        {data.channel.startsWith("#") ? <Chip mono>{t("Slack")} {data.channel}</Chip> : null}
+        {countdown ? <Chip tone="pending" mono>{t("{time} baaki", { time: countdown })}</Chip> : null}
         {!pending && data.by ? <Chip>{data.by}</Chip> : null}
       </div>
 
@@ -120,39 +125,37 @@ export function ApprovalCard({
 
       {pending ? (
         readOnly ? (
-          <p className="mt-3 text-[13px] text-pending-ink">Recorded run: owner ka faisla recording se aayega.</p>
+          <p className="mt-3 text-[13px] text-pending-ink">{t("Recorded run: owner ka faisla recording se aayega.")}</p>
         ) : data.via === "swytchcode" ? (
-          <p className="mt-3 text-[13px] font-semibold text-pending-ink">Slack pe approve karein ({data.channel}).</p>
+          <p className="mt-3 text-[13px] font-semibold text-pending-ink">{t("Slack pe approve karein ({channel}).", { channel: data.channel })}</p>
         ) : canDecide ? (
           <div className="mt-3">
             <p className="text-[13px] text-ink-soft">
-              {data.channel.startsWith("#") ? <>Slack {data.channel} mein bheja gaya. </> : null}
-              <span className="font-semibold text-ink">Yahan approve karein</span>
-              {data.channel.startsWith("#") ? " ya Slack wale link se." : " ya mana karein."}
+              {data.channel.startsWith("#") ? t("Slack {channel} mein khabar bheji. Yahan ya us link se approve karein.", { channel: data.channel }) : t("Yahan approve ya mana karein.")}
             </p>
             <div className="mt-2.5 flex flex-wrap gap-2">
               <Button variant="primary" size="sm" disabled={busy !== null} onClick={() => void decide("approve")} data-approve>
                 <CheckIcon size={15} weight="bold" aria-hidden />
-                {busy === "approve" ? "Approve ho raha hai" : "Approve karein"}
+                {busy === "approve" ? t("Approve ho raha hai") : t("Approve karein")}
               </Button>
               <Button size="sm" disabled={busy !== null} onClick={() => void decide("deny")}>
                 <XIcon size={15} weight="bold" aria-hidden />
-                {busy === "deny" ? "Mana ho raha hai" : "Mana karein"}
+                {busy === "deny" ? t("Mana ho raha hai") : t("Mana karein")}
               </Button>
             </div>
           </div>
         ) : (
-          <p className="mt-3 text-[13px] text-pending-ink">Approval ka intezaar.</p>
+          <p className="mt-3 text-[13px] text-pending-ink">{ownerOnly ? t("Owner ke faisle ka intezaar.") : t("Approval ka intezaar.")}</p>
         )
       ) : (
         <p className="mt-2.5 text-[12.5px] text-ink-soft">
-          {status === "approved" ? "Approve hua. Invoice aage bheja gaya." : status === "denied" ? "Mana kiya gaya. Bahar kuch nahi gaya." : "Samay khatam. Bahar kuch nahi gaya."}
+          {status === "approved" ? t("Approve hua. Invoice aage bheja gaya.") : status === "denied" ? t("Mana kiya gaya. Bahar kuch nahi gaya.") : t("Samay khatam. Bahar kuch nahi gaya.")}
           <span className="num ml-1.5 text-ink-faint-text">{formatTimeIST(data.since)}</span>
         </p>
       )}
       {problem ? (
         <p role="alert" className="mt-2 text-[13px] text-blocked-ink">
-          {problem}
+          {t(problem)}
         </p>
       ) : null}
     </div>

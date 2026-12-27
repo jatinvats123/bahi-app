@@ -4,6 +4,7 @@ import { PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { useT } from "@/lib/i18n/client";
 
 export const CONFIRM_MS = 2500;
 
@@ -26,6 +27,7 @@ export function VoiceConfirm({
   onCancel: () => void;
   onEdit: () => void;
 }) {
+  const t = useT();
   const reduce = useReducedMotion();
   const [left, setLeft] = useState(Math.ceil(CONFIRM_MS / 1000));
   const handlers = useRef({ onConfirm, onCancel });
@@ -85,22 +87,22 @@ export function VoiceConfirm({
 
       <div className="min-w-0 flex-1 basis-[220px]">
         <p id="voice-confirm-title" className="text-[13px] font-semibold text-pending-ink">
-          Samjha. {left} second mein bhej rahe hain
+          {t("Samjha. {left} second mein bhej rahe hain", { left })}
         </p>
-        <p className="num mt-0.5 text-[15px] font-semibold text-ink">{parts.length ? parts.join(" · ") : "Hukum"}</p>
+        <p className="num mt-0.5 text-[15px] font-semibold text-ink">{parts.length ? parts.join(" · ") : t("Hukum")}</p>
         <p id="voice-confirm-said" className="mt-0.5 truncate font-serif text-[14px] text-ink-soft italic">
-          &ldquo;{transcript}&rdquo;{needsApproval ? <span className="not-italic"> (approval lagega)</span> : null}
+          &ldquo;{transcript}&rdquo;{needsApproval ? <span className="not-italic"> {t("(approval lagega)")}</span> : null}
         </p>
       </div>
 
       <div className="flex gap-2">
         <Button size="sm" onClick={onEdit}>
           <PencilSimpleIcon size={15} weight="bold" aria-hidden />
-          Badlo
+          {t("Badlo")}
         </Button>
         <Button size="sm" onClick={onCancel}>
           <XIcon size={15} weight="bold" aria-hidden />
-          Roko
+          {t("Roko")}
         </Button>
       </div>
     </motion.div>

@@ -2,17 +2,17 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { decisions, jobs, type InvoiceRow } from "../db/schema";
-import { getEnv } from "../env";
 import { formatDateIST, formatINR } from "../format";
 import type { Integrations } from "../integrations/types";
 import { isPaypalPaid } from "../integrations/types";
 import { copyToNotion } from "../notion-copy";
-import { addJobOnce, getInvoice, updateInvoice, type Workspace } from "../store/invoices";
+import { addJobOnce, getInvoice, updateInvoice } from "../store/invoices";
 import { getSettings } from "../store/settings";
+import { currentShop, tenantId } from "../tenant";
 import { askOwner, billLine, contactOf, getBill, leftInr, openBills, recordAction, type Bill } from "./books";
 import { buildNotice } from "./notice";
 import { dayDiff, dayKey, inSendWindow, NEEDS_OWNER, nextSendTime, nextStage, parseStageDays, reminderKey, STAGES, type ReminderKind, type Stage } from "./schedule";
-import { deliver } from "./send";
+import { deliver, SendError } from "./send";
 import { messageText } from "./text";
 
 /** Follow-ups on unpaid bills: what is due (planReminders) and sending one (sendReminder). */
@@ -45,38 +45,37 @@ export function holdReason({ inv, customer }: Bill, kind: ReminderKind): string 
 }
 
 /** Queue one reminder for its next allowed time. The key (invoice, stage, date) makes a repeat impossible. */
-export async function queueReminder(db: Db, workspace: Workspace, job: ReminderJob, now: Date): Promise<{ queued: boolean; at: Date }> {
+export async function queueReminder(db: Db, job: ReminderJob, now: Date): Promise<{ queued: boolean; at: Date }> {
   const at = nextSendTime(now);
-  const queued = await addJobOnce(db, { workspace, kind: "reminder.send", key: reminderKey(job.invoiceId, job.kind, dayKey(at)), payload: job, runAt: at });
+  const queued = await addJobOnce(db, { kind: "reminder.send", key: reminderKey(job.invoiceId, job.kind, dayKey(at)), payload: job, runAt: at });
   return { queued, at };
 }
 
 /** Look at every open bill and queue what is due. Runs with every worker tick; repeats change nothing. */
-export async function planReminders(db: Db, workspace: Workspace, now: Date): Promise<void> {
-  const days = parseStageDays((await getSettings(db, workspace)).stageDays);
+export async function planReminders(db: Db, now: Date): Promise<void> {
+  const days = parseStageDays((await getSettings(db)).stageDays);
   const on = dayKey(nextSendTime(now));
-  const waiting = await db.select({ id: sql<string>`${jobs.payload}->>'invoiceId'` }).from(jobs).where(and(eq(jobs.kind, "reminder.send"), eq(jobs.status, "queued")));
+  const waiting = await db.select({ id: sql<string>`${jobs.payload}->>'invoiceId'` }).from(jobs).where(and(eq(jobs.workspace, tenantId()), eq(jobs.kind, "reminder.send"), eq(jobs.status, "queued")));
   // A reminder that failed waits for the owner instead of failing again every day.
-  const failed = await db.select({ id: decisions.invoiceId }).from(decisions).where(and(eq(decisions.kind, "failed_job"), eq(decisions.status, "open")));
+  const failed = await db.select({ id: decisions.invoiceId }).from(decisions).where(and(eq(decisions.workspace, tenantId()), eq(decisions.kind, "failed_job"), eq(decisions.status, "open")));
   const busy = new Set([...waiting, ...failed].map((w) => w.id));
 
-  for (const bill of await openBills(db, workspace)) {
+  for (const bill of await openBills(db)) {
     const { inv } = bill;
     if (busy.has(inv.id) || bill.customer.pauseReason) continue;
     // A promise is followed up the day after it.
     if (inv.pauseReason === "promise") {
-      if (inv.promisedOn && inv.promisedOn < on) await queueReminder(db, workspace, { invoiceId: inv.id, kind: "followup" }, now);
+      if (inv.promisedOn && inv.promisedOn < on) await queueReminder(db, { invoiceId: inv.id, kind: "followup" }, now);
       continue;
     }
     if (inv.pauseReason) continue;
     const stage = nextStage(inv, on, days);
     if (!stage) continue;
     if (!NEEDS_OWNER.has(stage)) {
-      await queueReminder(db, workspace, { invoiceId: inv.id, kind: stage }, now);
+      await queueReminder(db, { invoiceId: inv.id, kind: stage }, now);
       continue;
     }
     await askOwner(db, {
-      workspace,
       kind: stage === "notice" ? "send_notice" : "send_final",
       key: `stage:${inv.id}:${stage}`,
       customerId: inv.customerId,
@@ -92,11 +91,11 @@ export async function paidAtProvider(io: Integrations, inv: InvoiceRow): Promise
   if (!inv.providerId) return false;
   if (inv.provider === "paypal") {
     const r = await io.paypal.getInvoice(inv.providerId);
-    if (!r.ok) throw new Error(`Payment check nahi hua: ${r.error.message}`);
+    if (!r.ok) throw new SendError({ ...r.error, message: `Payment check nahi hua: ${r.error.message}` });
     return isPaypalPaid(r.value.status);
   }
   const r = await io.razorpay.getLink(inv.providerId);
-  if (!r.ok) throw new Error(`Payment check nahi hua: ${r.error.message}`);
+  if (!r.ok) throw new SendError({ ...r.error, message: `Payment check nahi hua: ${r.error.message}` });
   return r.value.status === "paid";
 }
 
@@ -112,8 +111,8 @@ export async function sendReminder(db: Db, io: Integrations, key: string, job: R
   const about = async () => getBill(db, job.invoiceId);
   let bill = await about();
   if (!bill) return null;
-  const { workspace, customerId } = bill.inv;
-  const ref = { workspace: workspace as Workspace, customerId, invoiceId: job.invoiceId };
+  const { customerId } = bill.inv;
+  const ref = { customerId, invoiceId: job.invoiceId };
   const late = Math.max(0, dayDiff(bill.inv.dueOn, dayKey(now)));
   const trigger = job.kind === "followup" ? `${bill.inv.promisedOn ? day(bill.inv.promisedOn) : "Wade"} ka wada nikal gaya` : job.kind === "plan" ? "Aapne hisson ka plan approve kiya" : job.kind === "manual" ? "Aapne yaad dilane ko kaha" : `Bill ${late} din late`;
   const skip = async (why: string) => {
@@ -136,7 +135,7 @@ export async function sendReminder(db: Db, io: Integrations, key: string, job: R
 
   const { inv, customer } = bill;
   const to = contactOf(customer);
-  const business = getEnv().BUSINESS_NAME;
+  const business = currentShop().name;
   const amountInr = leftInr(inv);
   const plan = (inv.plan as PlanPart[] | null) ?? [];
   const text = job.kind === "manual" && job.text

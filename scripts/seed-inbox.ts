@@ -3,7 +3,7 @@
  * npm run seed:inbox -- --dry     show them only
  * npm run seed:inbox -- --print   print them, to send by hand from another account
  */
-import { flag, loadLocalEnv } from "./lib/env";
+import { flag, loadLocalEnv, openFirstShop } from "./lib/env";
 
 loadLocalEnv();
 
@@ -16,9 +16,8 @@ interface SeedEmail {
 }
 
 async function main() {
-  const [{ createIntegrations }, { getClientDirectory }, { getEnv }, { formatINR }] = await Promise.all([
+  const [{ createIntegrations }, { getEnv }, { formatINR }] = await Promise.all([
     import("../src/lib/integrations"),
-    import("../src/lib/clients"),
     import("../src/lib/env"),
     import("../src/lib/format"),
   ]);
@@ -37,7 +36,7 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  const clients = getClientDirectory();
+  const { db, clients } = await openFirstShop();
   const sharma = clients.find((c) => c.id === "cl_sharma");
   const gupta = clients.find((c) => c.id === "cl_gupta");
   if (!sharma || !gupta) throw new Error("clients.json must contain cl_sharma and cl_gupta");
@@ -48,10 +47,9 @@ async function main() {
   // not confirmed yet, because only a payment webhook or the owner can mark it paid.
   let sharmaInvoice: { id: string; amountInr: number } | null = null;
   if (!printOnly && !dry) {
-    const { getDb } = await import("../src/lib/db/client");
     const { listInvoices } = await import("../src/lib/store/invoices");
     const { isOpen } = await import("../src/lib/ledger");
-    sharmaInvoice = (await listInvoices(await getDb())).find((i) => i.clientId === sharma.id && isOpen(i.status)) ?? null;
+    sharmaInvoice = (await listInvoices(db)).find((i) => i.clientId === sharma.id && isOpen(i.status)) ?? null;
     if (!sharmaInvoice) console.log("Sharma has no open invoice. Run npm run demo:reset first for the full story.");
   }
 
