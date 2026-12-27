@@ -12,6 +12,14 @@ Running log across phases. Update at the end of every phase (see CLAUDE.md secti
 - [-] 6. Laya System-1 layer (optional): **skipped** by decision (26 Sep); Laya removed from UI, env and docs
 - [x] **7. Demo hardening and submission** (26 Sep 2026): `demo:reset`, failure drills, network hardening, README + architecture diagram, runbook, pitch; S1-S6 verified live after a reset
 
+## Telegram (28 Dec 2026)
+
+- **Why**: Twilio's new trial sends only its own templates, to one phone, and the old sandbox is gone. WhatsApp stays in the code, not tested live. Telegram is free and does the same story.
+- **Done**: hand-written Swytchcode provider (4 methods), policy `telegram-known-chats-only`, one-time links per person, bills, reminders, approvals and receipts with buttons, photos and voice notes, orders and "stop" from the owner. Owner chat texts are now English.
+- **Found**: Swytchcode writes the full request address to its audit log and error text. With the token in the address it leaked (tested with a fake token), so it goes as a header to a local relay. Same test again: nothing found. Swytchcode's own library (`telegram_v5_0`, 74 methods) needs the token written into the tracked manifest.json, so it is not used.
+- **Verified**: 292 unit tests, 35 browser tests, 12 policies agree with the real CLI. On a separate copy with a made-up token: forged message 401, joined chat passes the rule and reaches Telegram, a stranger's chat stops with exit 6.
+- **Open**: a run with a real bot and two phones.
+
 ## Upgrade phase 4: trust, reliability and English (27 Dec 2026)
 
 The first Phase 4 prompt (tasks 1 to 8, attacks a to h) was lost. `docs/PHASE4.md` is a reconstruction; the add-on (tasks 9 to 15) is followed as written.

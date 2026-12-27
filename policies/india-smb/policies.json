@@ -654,6 +654,7 @@
         "razorpay.payment.refund",
         "slack.chat.postmessage.create",
         "twilio.message.create",
+        "telegram.message.send",
         "notion.page.create",
         "notion.page.update"
       ],
@@ -778,6 +779,33 @@
               "To": "whatsapp:+15005550006",
               "From": "whatsapp:+14155238886",
               "Body": "Namaste"
+            }
+          },
+          "expect": "block"
+        }
+      ]
+    },
+    {
+      "id": "telegram-known-chats-only",
+      "description": "Telegram only joined chats",
+      "target": [
+        "telegram.message.send"
+      ],
+      "when": {
+        "field": "chat_id",
+        "operator": "exists"
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "This Telegram chat did not join through the owner's link. Bahi only messages chats it knows."
+      },
+      "tests": [
+        {
+          "name": "a stranger's chat",
+          "args": {
+            "body": {
+              "chat_id": "1",
+              "text": "Namaste"
             }
           },
           "expect": "block"

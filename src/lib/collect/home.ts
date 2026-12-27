@@ -3,6 +3,7 @@ import { and, desc, eq, gte } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { actions, customers, replies, type ActionRow, type DecisionRow } from "../db/schema";
 import { formatDateIST, formatINR } from "../format";
+import { forOwner } from "../i18n/owner";
 import { getSettings } from "../store/settings";
 import { tenantId } from "../tenant";
 import { leftInr, openBills, openDecisions, type Bill } from "./books";
@@ -141,11 +142,11 @@ export function summaryText(h: HomeData, business: string): string {
   const worst = h.overdue.filter((a) => a.count).at(-1);
   const names = h.promisesToday.map((p) => p.client).slice(0, 3).join(", ");
   return [
-    `Namaste, ${business}. Aaj ${day(h.today)}.`,
-    `Aana baaki: ${formatINR(h.dueInr)} (${h.dueCount} bill).`,
-    `Late: ${formatINR(late)}${worst ? `, sabse purana ${worst.label}` : ""}.`,
-    `Aaj ke wade: ${h.promisesToday.length ? `${h.promisesToday.length} (${names})` : "koi nahi"}.`,
-    `Is mahine umeed: ${formatINR(h.expectedThisMonthInr)}.`,
-    `Aapke faisle: ${h.decisions.length || "koi nahi"}.`,
+    `Good morning, ${business}. ${day(h.today)}.`,
+    `To receive: ${formatINR(h.dueInr)} (${h.dueCount} ${h.dueCount === 1 ? "bill" : "bills"}).`,
+    `Late: ${formatINR(late)}${worst ? `, the oldest ${forOwner(worst.label)}` : ""}.`,
+    `Promised for today: ${h.promisesToday.length ? `${h.promisesToday.length} (${names})` : "none"}.`,
+    `Expected this month: ${formatINR(h.expectedThisMonthInr)}.`,
+    `Waiting for your decision: ${h.decisions.length || "nothing"}.`,
   ].join("\n");
 }

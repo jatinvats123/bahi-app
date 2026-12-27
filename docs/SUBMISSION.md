@@ -8,9 +8,9 @@ An assistant that touches money will be attacked, so we built the attacks. The p
 
 Each run shows the rule that stopped it, Swytchcode's exit code and whether the provider was reached, and leaves a signed receipt. If an attack got through, the page would say so.
 
-Swytchcode runs every outside call. Eleven reusable policies hold limits, approvals, repeats, split amounts, unknown recipients and card numbers, per shop. Bahi adds what a policy cannot know: an approval belongs to one exact bill, a link works once, a picture never marks a bill paid.
+Swytchcode runs every outside call. Twelve reusable policies hold limits, approvals, repeats, split amounts, unknown recipients and card numbers, per shop. Bahi adds what a policy cannot know: an approval belongs to one exact bill, a link works once, a picture never marks a bill paid.
 
-The owner approves from WhatsApp with a one-time link and their own sign-in, sees the exact list before a bulk reminder, and can stop everything with one button.
+The owner approves from a phone chat with a one-time link and their own sign-in, sees the exact list before a bulk reminder, and can stop everything with one button.
 
 The AI can propose anything. Only what the owner agreed to leaves the shop.
 
@@ -20,7 +20,7 @@ The AI can propose anything. Only what the owner agreed to leaves the shop.
 | --- | --- | --- |
 | 0:00 | A paper ledger, then Bahi's home screen in English | "Millions of Indian shops keep their credit in a red ledger called a bahi. The hard part is not writing it down. It is getting paid." |
 | 0:15 | Speak: "Sharma Traders ko website redesign ke liye 15,000 ka invoice bhejo" (subtitle: "Send Sharma Traders a 15,000 bill for the website redesign") | "The owner just talks. Bahi finds the customer, makes a payment link and sends it. Every step here is one Swytchcode call." |
-| 0:40 | Type: "Send Verma Sweets an invoice for 80,000". It waits. Open the approval on the phone | "Above fifty thousand it stops. The owner gets who, how much and why, and a link that works once, with their own sign-in." |
+| 0:40 | Type: "Send Verma Sweets an invoice for 80,000". It waits. The approval arrives on the owner's phone in Telegram; press "Open to decide" | "Above fifty thousand it stops. The owner gets who, how much and why, and a link that works once, with their own sign-in." |
 | 1:05 | "Remind everyone". Take one name off, confirm | "Before it writes to many people, it shows exactly who gets what. I take one off. Only the rest go out." |
 | 1:25 | Open /attack, press Run all | "Now the real question: can you trust it? Here are fifteen ways to rob this shop. They really run." |
 | 1:45 | Zoom on c, f and k as the stamps land | "An approval for sixty thousand, reused for ninety. Stopped. One large bill cut in two. Stopped. Orders hidden in tiny print in a photo. Stopped." |

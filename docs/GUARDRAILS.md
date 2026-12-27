@@ -22,6 +22,7 @@ repeat rule count per shop.
 | `block-large-refunds` | A PayPal refund above 10,000, or a full one |
 | `email-known-clients-only` | Email to anyone who is not a customer of that shop |
 | `whatsapp-known-numbers-only` | WhatsApp to a number that is not in that shop's list |
+| `telegram-known-chats-only` | Telegram to a chat that did not open a one-time link from that shop's owner |
 
 ## Checked in Bahi's code as well
 
@@ -42,7 +43,7 @@ Slack), waits, and on approval sends the same call with the stamp. The stamp is 
 a stamp is there, so `bind.ts` checks it right before the call: approved by this shop's owner, for this bill, customer and amount, and
 not used yet.
 
-The owner can also decide through a link on WhatsApp. It works once, ends with the approval, and needs the owner's sign-in. Opening
+The owner can also decide through a link in Telegram or WhatsApp. It works once, ends with the approval, and needs the owner's sign-in. Opening
 it changes nothing, and "yes" in the chat approves nothing.
 
 `APPROVAL_MODE=native`: the policy is `REQUIRES_APPROVAL`, valid for 2 hours. Swytchcode exits 7, asks the approver and runs the

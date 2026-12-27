@@ -6,6 +6,7 @@ import { SignOut } from "@/components/account/SignOut";
 import { Connections } from "@/components/connect/Connections";
 import { CollectionsSettings } from "@/components/settings/CollectionsSettings";
 import { IntegrationHealthCard } from "@/components/settings/IntegrationHealth";
+import { TelegramCard } from "@/components/settings/TelegramCard";
 import { ReplyModelCard } from "@/components/settings/ReplyModelCard";
 import { BusinessCard, PeopleCard, TrainingConsent } from "@/components/settings/ShopCards";
 import { LanguagePicker } from "@/components/shell/LanguagePicker";
@@ -22,7 +23,10 @@ import { getEnv } from "@/lib/env";
 import { getT } from "@/lib/i18n/server";
 import { connectedShops, connectionMap } from "@/lib/store/connections";
 import { getSettings } from "@/lib/store/settings";
+import { listChats } from "@/lib/store/chats";
+import { listClients } from "@/lib/store/customers";
 import { listPeople, webhookSecretOf } from "@/lib/store/shops";
+import { telegramMissing } from "@/lib/integrations/telegram/live";
 import { PLAN_SHOPS } from "@/lib/swytch/providers";
 import { FIRST_SHOP, GUEST_SHOP, tenantDb } from "@/lib/tenant";
 
@@ -64,6 +68,7 @@ export default function SettingsPage() {
         <div className="after-margin grid max-w-[1180px] grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-6">
             <Connections initial={Object.fromEntries(await connectionMap(db))} canChange={owner && !c.publicDemo} webhook={secret ? { url: `${env.BAHI_PUBLIC_URL.replace(/\/$/, "")}/api/webhooks/razorpay/${me.shopId}`, secret } : null} slots={slots} />
+            {first && !c.publicDemo && (c.mode === "mock" || !telegramMissing().length) ? <TelegramCard chats={(await listChats(db)).map((x) => ({ customerId: x.customerId, name: x.name }))} customers={(await listClients(db)).map((x) => ({ id: x.id, name: x.name }))} canChange={owner} /> : null}
             <CollectionsSettings
               stopped={collect.stopped}
               guestStopped={guest?.stopped ?? null}

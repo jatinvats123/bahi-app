@@ -91,7 +91,7 @@ async function runJob(db: Db, io: Integrations, kind: string, key: string, paylo
       const [m] = await db.select().from(messages).where(and(eq(messages.id, (payload as { messageId: string }).messageId), eq(messages.workspace, tenantId())));
       const inv = m?.invoiceId ? await getInvoice(db, m.invoiceId, now) : null;
       if (!m || !inv || (m.kind !== "receipt" && (inv.status === "paid" || inv.status === "disputed" || inv.status === "cancelled"))) return DONE;
-      await deliver(db, io, { key, customerId: inv.clientId, invoiceId: inv.id, kind: m.kind ?? "manual", phone: null, email: inv.clientEmail, subject: `${inv.description} (${inv.id})`, text: m.body, template: null }, now);
+      await deliver(db, io, { key, customerId: inv.clientId, invoiceId: inv.id, kind: m.kind ?? "manual", emailOnly: true, phone: null, email: inv.clientEmail, subject: `${inv.description} (${inv.id})`, text: m.body, template: null }, now);
       await recordAction(db, { customerId: inv.clientId, invoiceId: inv.id }, { what: `Reminder email se bheja: ${inv.clientName}`, trigger: "WhatsApp par message nahi pahuncha", rule: "WhatsApp na chale to email", result: "Email bheja" });
       return DONE;
     }

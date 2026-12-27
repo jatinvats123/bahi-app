@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { customers, invoices, messages, replies } from "../db/schema";
+import { customers, invoices, messages, replies, type MessageRow } from "../db/schema";
 import { tenantId } from "../tenant";
 import { dayDiff, type Stage, type StageDays } from "./schedule";
 import type { Language } from "./text";
@@ -20,7 +20,7 @@ export interface Memory {
   brokenPromises: number;
   language: Language;
   /** Where the customer last answered; null = never answered. */
-  channel: "whatsapp" | "email" | null;
+  channel: MessageRow["channel"] | null;
 }
 
 export const NO_MEMORY: Memory = { paid: 0, avgLate: 0, promises: 0, kept: 0, brokenPromises: 0, language: "hinglish", channel: null };

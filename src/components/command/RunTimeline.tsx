@@ -12,6 +12,7 @@ import {
   NotebookIcon,
   NotePencilIcon,
   PaypalLogoIcon,
+  TelegramLogoIcon,
   WhatsappLogoIcon,
   PlayIcon,
   SealCheckIcon,
@@ -42,6 +43,7 @@ const INTEGRATION_ICON: Record<Integration, Icon> = {
   slack: SlackLogoIcon,
   notion: NotebookIcon,
   twilio: WhatsappLogoIcon,
+  telegram: TelegramLogoIcon,
   niyam: BookOpenTextIcon,
   jira: KanbanIcon,
 };

@@ -1,0 +1,8 @@
+{
+  "methods": [
+    { "canonical_id": "telegram.message.send", "method_name": "Send a Telegram message" },
+    { "canonical_id": "telegram.webhook.set", "method_name": "Tell Telegram where to deliver messages" },
+    { "canonical_id": "telegram.file.get", "method_name": "Look up a photo or voice note" },
+    { "canonical_id": "telegram.bot.get", "method_name": "Check the bot" }
+  ]
+}

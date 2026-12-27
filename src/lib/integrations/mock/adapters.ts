@@ -5,10 +5,11 @@ import { istDateKey } from "../../format";
 import { preview } from "../slack/parse";
 import { LEDGER_TITLE } from "../notion/parse";
 import { failure, success } from "../result";
-import type { GmailAdapter, LedgerRow, NotionAdapter, PaypalAdapter, RazorpayAdapter, SlackAdapter, WhatsappAdapter } from "../types";
+import type { GmailAdapter, LedgerRow, NotionAdapter, PaypalAdapter, RazorpayAdapter, SlackAdapter, TelegramAdapter, WhatsappAdapter } from "../types";
 import { gmailSendBody } from "../gmail/parse";
 import { invoiceCreateBody, refundBody } from "../paypal/body";
 import { linkCreateBody, linkRefundBody } from "../razorpay/parse";
+import { sendBody as telegramBody } from "../telegram/parse";
 import { messageBody } from "../twilio/parse";
 import { currentShop } from "../../tenant";
 import { mockCall, mockWorld, nextId } from "./world";
@@ -209,6 +210,18 @@ export function createWhatsappMock(): WhatsappAdapter {
         mockWorld().whatsapp.push({ id, to: input.to, text: input.text ?? `[template] ${Object.values(input.template?.variables ?? {}).join(", ")}` });
         return success({ id });
       }, { body: messageBody(input, "+14155238886") }),
+  };
+}
+
+export function createTelegramMock(): TelegramAdapter {
+  return {
+    send: (input, ctx) =>
+      mockCall("telegramSend", ctx, input.chatId, () => {
+        const id = `${input.chatId}:${nextId("")}`;
+        mockWorld().telegram.push({ id, to: input.chatId, text: input.text, button: input.button });
+        return success({ id });
+      }, { body: telegramBody(input) }),
+    bot: (ctx) => mockCall("telegramGetBot", ctx, "", () => success({ username: "bahi_sample_bot" })),
   };
 }
 

@@ -23,6 +23,7 @@ const cfg: GuardrailConfig = {
   inrPerUsd: 83,
   allowedRecipients: ["accounts@sharmatraders.example", "orders@vermasweets.example", "Billing@GuptaElectronics.example"],
   allowedNumbers: ["+919812345678"],
+  allowedChats: ["5551"],
   approvalMode: "desk",
 };
 const policies = buildPolicies(cfg);

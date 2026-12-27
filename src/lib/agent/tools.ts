@@ -10,7 +10,7 @@ import { answersToBahi, takeEmailReply } from "../collect/inbox";
 import { holdReason, queueReminder } from "../collect/remind";
 import { inSendWindow, reminderKey } from "../collect/schedule";
 import { canReach, deliver, SendError } from "../collect/send";
-import { messageProblem } from "../collect/text";
+import { messageProblem, payButton } from "../collect/text";
 import { computeBrief, toBriefInvoice } from "../brief";
 import type { Db } from "../db/client";
 import type { InvoiceRow } from "../db/schema";
@@ -18,7 +18,7 @@ import { getEnv } from "../env";
 import type { RunEventDraft } from "../events";
 import { formatINR, formatIST, istDateKey } from "../format";
 import type { ApprovalStore } from "../guardrails/approvals";
-import { approvalReason, askOwnerOnWhatsapp } from "../guardrails/ask-owner";
+import { approvalReason, askOwnerInChat } from "../guardrails/ask-owner";
 import { holdForApproval } from "../guardrails/desk";
 import { invoiceIntentKey as intentKeyFor } from "../guardrails/intent-key";
 import { approvalStamp, POLICY_IDS } from "../guardrails/policies";
@@ -288,7 +288,7 @@ export function createAgentTools(ctx: AgentToolContext) {
         channel: ctx.config.approvalsChannel,
         dashboardUrl: deps.dashboardUrl,
         signal: ctx.signal,
-        askOwner: (record) => askOwnerOnWhatsapp(db, io, record, deps.dashboardUrl, call),
+        askOwner: (record) => askOwnerInChat(db, io, record, deps.dashboardUrl, call),
         explain: explain ? () => explain(h.row.provider === "razorpay" ? { link: linkInput(h.row, h.client, sample) } : { invoice: paypalInput(h.row, h.client, h.amountInr, sample) }) : undefined,
         heartbeatMs: deps.heartbeatMs,
         pollMs: deps.pollMs,
@@ -368,7 +368,7 @@ export function createAgentTools(ctx: AgentToolContext) {
 
     create_and_send_invoice: tool({
       description:
-        "Bill a client: create a payment link (Razorpay, with UPI and cards; PayPal for clients who pay in a foreign currency), send it to the client (WhatsApp or email) and record it in the ledger. The same invoice asked for twice in a day returns already_done and creates nothing. Large amounts are held by a Swytchcode policy: this tool either waits for the owner's decision (sent with approvedBy, or approval_denied / approval_expired) or returns awaiting_approval.",
+        "Bill a client: create a payment link (Razorpay, with UPI and cards; PayPal for clients who pay in a foreign currency), send it to the client (Telegram, WhatsApp or email) and record it in the ledger. The same invoice asked for twice in a day returns already_done and creates nothing. Large amounts are held by a Swytchcode policy: this tool either waits for the owner's decision (sent with approvedBy, or approval_denied / approval_expired) or returns awaiting_approval.",
       inputSchema: z.object({
         clientId: z.string().describe("clientId from find_client (or from list_inbox knownClient)"),
         amountInr: z.number().int().positive().describe("Amount in rupees as a plain number, e.g. 15000"),
@@ -436,7 +436,7 @@ export function createAgentTools(ctx: AgentToolContext) {
         // PayPal emails its own invoice. A Razorpay link goes out in Bahi's own message.
         let shareYourself = false;
         let via: string | null = null;
-        if (row.provider === "razorpay" && !(await canReach(db, io, { phone: client.phone ?? null, email: client.email }, getEnv().TWILIO_INVOICE_TEMPLATE_SID ?? null, ctx.now()))) shareYourself = true;
+        if (row.provider === "razorpay" && !(await canReach(db, io, { customerId: client.id, phone: client.phone ?? null, email: client.email }, getEnv().TWILIO_INVOICE_TEMPLATE_SID ?? null, ctx.now()))) shareYourself = true;
         else if (row.provider === "razorpay") {
           try {
             via = (await deliverInvoice(db, io, row.id, ctx.now(), call)).channel;
@@ -454,7 +454,7 @@ export function createAgentTools(ctx: AgentToolContext) {
         await updateInvoice(db, row.id, { status: "sent" });
         const copy = await mirror(row.id);
         state.moneyActions.push(`Invoice ${row.id} ${formatINR(input.amountInr)} to ${client.name}`);
-        const out = { ok: true, status: "sent", invoiceId: row.id, via: row.provider, client: client.name, amountInr: input.amountInr, description, due: row.dueOn, payUrl: issued.payUrl, ...(approvedBy ? { approvedBy } : {}), ...(via ? { sentBy: via } : {}), ...(shareYourself ? { emailed: false, hint: "No message went out (no WhatsApp or Gmail for this client). Say the link is ready and give payUrl to the owner to send themselves." } : {}), ...copy };
+        const out = { ok: true, status: "sent", invoiceId: row.id, via: row.provider, client: client.name, amountInr: input.amountInr, description, due: row.dueOn, payUrl: issued.payUrl, ...(approvedBy ? { approvedBy } : {}), ...(via ? { sentBy: via } : {}), ...(shareYourself ? { emailed: false, hint: "No message went out (no chat or Gmail for this client). Say the link is ready and give payUrl to the owner to send themselves." } : {}), ...copy };
         state.invoices.set(intentKey, out);
         return out;
       }),
@@ -546,7 +546,7 @@ export function createAgentTools(ctx: AgentToolContext) {
 
     send_payment_reminder: tool({
       description:
-        "Send the client a polite payment reminder for one unpaid invoice (WhatsApp or email, Bahi picks), then record the date. Goes out 9:00 to 19:00 IST, Monday to Saturday; at other times it returns status queued with the time it will go. Skipped with a reason when the client promised a date or disputes the bill. Bahi adds the invoice details, pay link and signature; you write only the short message, at most 30 words.",
+        "Send the client a polite payment reminder for one unpaid invoice (Telegram, WhatsApp or email, Bahi picks), then record the date. Goes out 9:00 to 19:00 IST, Monday to Saturday; at other times it returns status queued with the time it will go. Skipped with a reason when the client promised a date or disputes the bill. Bahi adds the invoice details, pay link and signature; you write only the short message, at most 30 words.",
       inputSchema: z.object({
         clientId: z.string(),
         invoiceId: z.string(),
@@ -594,7 +594,7 @@ export function createAgentTools(ctx: AgentToolContext) {
         const to = contactOf(bill.customer);
         let sent;
         try {
-          sent = await deliver(db, io, { key: reminderKey(inv.id, "manual", t), customerId: client.id, invoiceId: inv.id, kind: "manual", phone: to.phone, email: client.email, subject: `Payment reminder: ${inv.description} (${formatINR(inv.amountInr - inv.paidInr)})`, text, template: { "1": to.name, "2": formatINR(inv.amountInr - inv.paidInr), "3": inv.id, "4": inv.payUrl ?? "" } }, ctx.now(), call);
+          sent = await deliver(db, io, { key: reminderKey(inv.id, "manual", t), customerId: client.id, invoiceId: inv.id, kind: "manual", phone: to.phone, email: client.email, subject: `Payment reminder: ${inv.description} (${formatINR(inv.amountInr - inv.paidInr)})`, text, button: payButton(bill.customer.language, inv.payUrl), template: { "1": to.name, "2": formatINR(inv.amountInr - inv.paidInr), "3": inv.id, "4": inv.payUrl ?? "" } }, ctx.now(), call);
         } catch (e) {
           if (!(e instanceof SendError)) throw e;
           if (e.error.kind === "policy_blocked") {

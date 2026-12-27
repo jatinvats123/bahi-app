@@ -55,6 +55,7 @@ export interface MockWorld {
   inbox: Map<string, EmailMessage>;
   sent: { id: string; threadId: string; to: string; subject: string; text: string }[];
   whatsapp: { id: string; to: string; text: string }[];
+  telegram: { id: string; to: string; text: string; button?: { text: string; url: string } }[];
   slack: (SlackPost & { text: string })[];
   /** Razorpay links by plink id. */
   links: Map<string, PaymentLink>;
@@ -64,7 +65,7 @@ export interface MockWorld {
 }
 
 function empty(): MockWorld {
-  return { invoices: new Map(), ledger: new Map(), inbox: new Map(), sent: [], whatsapp: [], slack: [], links: new Map(), history: [], seq: 100 };
+  return { invoices: new Map(), ledger: new Map(), inbox: new Map(), sent: [], whatsapp: [], telegram: [], slack: [], links: new Map(), history: [], seq: 100 };
 }
 
 function seed(now: Date): MockWorld {

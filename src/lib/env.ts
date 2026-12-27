@@ -109,6 +109,9 @@ export const EnvSchema = z
     /** The owner's own WhatsApp number. Only this number may give Bahi orders there. */
     OWNER_WHATSAPP: phone,
 
+    /** Telegram bot (from @BotFather). Sending uses `swy auth connect telegram`; the token here checks webhooks and opens photos. */
+    TELEGRAM_BOT_TOKEN: z.preprocess(blankToUndefined, z.string().trim().regex(/^\d{5,15}:[\w-]{30,60}$/, "must look like 123456789:AA... from @BotFather").optional()),
+
     /** Our own reply model (docs in ml/README.md). Blank, down or unsure = the usual model. */
     REPLY_MODEL_URL: z.preprocess(blankToUndefined, z.url({ error: "must be a URL like http://localhost:8080/v1" }).optional()),
     REPLY_MODEL_NAME: withDefault("bahi-reply"),
@@ -188,6 +191,7 @@ function lockForPublicDemo(env: Env): Env {
     TWILIO_ACCOUNT_SID: undefined,
     TWILIO_AUTH_TOKEN: undefined,
     OWNER_WHATSAPP: undefined,
+    TELEGRAM_BOT_TOKEN: undefined,
     PAYPAL_MERCHANT_EMAIL: undefined,
   };
 }

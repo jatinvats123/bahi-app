@@ -41,8 +41,8 @@ npm run attacks
 
 ## What it does
 
-- **Bills**: payment link, sent on WhatsApp or email. Above ₹50,000 the owner approves first.
-- **Approve from WhatsApp**: customer, amount, reason and a link that works once and needs the owner's sign-in. A plain "yes" never approves money.
+- **Bills**: payment link, sent on Telegram, WhatsApp or email. Above ₹50,000 the owner approves first.
+- **Approve from your phone chat**: customer, amount, reason and a link that works once and needs the owner's sign-in. A plain "yes" never approves money.
 - **Collects**: polite, firm, last and formal reminders, 9 to 7, Monday to Saturday. It understands promises, disputes and "already paid".
 - **Remembers**: promises kept and broken, usual delay, language and channel. That decides when and how it reminds, and "Why?" says so.
 - **Shows first**: before a reminder to everyone, the exact list, the words, who is held back. The owner takes names off; only the confirmed ones go out.
@@ -52,11 +52,11 @@ npm run attacks
 ## How it is built
 
 Next.js, Vercel AI SDK (Gemini or Groq; either key alone is enough), Postgres with Drizzle, Swytchcode CLI 2.28. Swytchcode runs every call to Razorpay, PayPal,
-Gmail, Slack, WhatsApp (Twilio) and Notion for the shop it belongs to (`--tenant`). The eleven policies in
+Gmail, Slack, Telegram, WhatsApp (Twilio) and Notion for the shop it belongs to (`--tenant`). The twelve policies in
 [`policies/india-smb`](policies/india-smb/README.md) are tested inside the file and can be copied into other projects.
 
 ```
-owner or customer ─> Bahi agent ─> checks in code ─> Swytchcode policies ─> Razorpay, WhatsApp, Gmail, Slack
+owner or customer ─> Bahi agent ─> checks in code ─> Swytchcode policies ─> Razorpay, Telegram, WhatsApp, Gmail, Slack
                          │                                  │
                          └── ledger, queue, receipts        └── exit code and log
 ```

@@ -217,5 +217,6 @@ export function explainPolicies(cfg: Pick<GuardrailConfig, "approvalThresholdInr
     e(POLICY_IDS.largeRefunds, POLICY_TARGETS.refund, "blocked", "Bade PayPal refund band", t("{amount} se upar ka refund, ya poora refund (amount ke bina), ruk jaata hai.", { amount: inr(cfg.refundBlockThresholdInr) }), "Bade refund owner khud PayPal mein kare."),
     e(POLICY_IDS.knownRecipients, POLICY_TARGETS.gmailSend, "blocked", "Email sirf clients ko", t("Bahi sirf client list ke {n} pate par email bhej sakta hai. Baaki har pata ruk jaata hai.", { n: cfg.recipientCount }), "Koi email (prompt injection) Bahi se bahar ke logon ko mail na karwa sake."),
     e(POLICY_IDS.knownNumbers, POLICY_TARGETS.whatsappSend, "blocked", "WhatsApp sirf clients ko", t("Client list ke number aur aapke apne number ke siwa kisi ko message nahi jaata."), "Galat number par paise ki baat na chali jaye."),
+    e(POLICY_IDS.knownChats, POLICY_TARGETS.telegramSend, "blocked", "Telegram sirf jude hue logon ko", t("Jis chat ne aapka ek baar wala link khola ho, sirf usi ko message jaata hai."), "Bot koi bhi dhoondh sakta hai, par paise ki baat sirf apne logon se ho."),
   ];
 }

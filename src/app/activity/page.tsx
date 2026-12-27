@@ -1,4 +1,4 @@
-import { BookOpenTextIcon, CurrencyInrIcon, EnvelopeSimpleIcon, KanbanIcon, NotebookIcon, PaypalLogoIcon, SlackLogoIcon, WhatsappLogoIcon } from "@phosphor-icons/react/ssr";
+import { BookOpenTextIcon, CurrencyInrIcon, EnvelopeSimpleIcon, KanbanIcon, NotebookIcon, PaypalLogoIcon, SlackLogoIcon, TelegramLogoIcon, WhatsappLogoIcon } from "@phosphor-icons/react/ssr";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/shell/PageHeader";
@@ -15,7 +15,7 @@ import { getT } from "@/lib/i18n/server";
 
 export const metadata: Metadata = { title: "Activity" };
 
-const ICON = { niyam: BookOpenTextIcon, razorpay: CurrencyInrIcon, paypal: PaypalLogoIcon, gmail: EnvelopeSimpleIcon, slack: SlackLogoIcon, notion: NotebookIcon, twilio: WhatsappLogoIcon, jira: KanbanIcon } as const;
+const ICON = { niyam: BookOpenTextIcon, razorpay: CurrencyInrIcon, paypal: PaypalLogoIcon, gmail: EnvelopeSimpleIcon, slack: SlackLogoIcon, notion: NotebookIcon, twilio: WhatsappLogoIcon, telegram: TelegramLogoIcon, jira: KanbanIcon } as const;
 
 const STATUS_TEXT: Record<RunRecord["status"], string> = {
   running: "Chal raha tha",

@@ -9,5 +9,7 @@ export async function register() {
     dns.setDefaultResultOrder("ipv4first");
     const { startJobWorker } = await import("./lib/jobs");
     startJobWorker();
+    const { startTelegram } = await import("./lib/integrations/telegram/live");
+    startTelegram();
   }
 }

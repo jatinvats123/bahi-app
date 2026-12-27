@@ -1,6 +1,6 @@
 "use client";
 
-import { EnvelopeSimpleIcon, WhatsappLogoIcon } from "@phosphor-icons/react";
+import { EnvelopeSimpleIcon, TelegramLogoIcon, WhatsappLogoIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader } from "@/components/ui/Card";
@@ -8,6 +8,8 @@ import type { HomeData } from "@/lib/collect/home";
 import { formatINR } from "@/lib/format";
 import { useT } from "@/lib/i18n/client";
 import { post } from "./post";
+
+const CHANNEL = { telegram: [TelegramLogoIcon, "Telegram"], whatsapp: [WhatsappLogoIcon, "WhatsApp"], email: [EnvelopeSimpleIcon, "Email"] } as const;
 
 type Plan = NonNullable<HomeData["bulk"]>;
 
@@ -35,7 +37,7 @@ export function BulkList({ plan, role, onDone }: { plan: Plan; role: "owner" | "
         <ul data-testid="bulk-send">
           {send.map((i) => {
             const on = !off.has(i.invoiceId);
-            const Icon = i.channel === "whatsapp" ? WhatsappLogoIcon : EnvelopeSimpleIcon;
+            const [Icon, channel] = CHANNEL[i.channel ?? "email"];
             return (
               <li key={i.invoiceId} className="border-b border-rule/70 px-4 py-3">
                 <label className="flex cursor-pointer items-start gap-3">
@@ -45,7 +47,7 @@ export function BulkList({ plan, role, onDone }: { plan: Plan; role: "owner" | "
                       <span className={`text-[15px] font-semibold ${on ? "text-ink" : "text-ink-soft line-through"}`}>{i.client}</span>
                       <span className="num text-[14px] text-ink">{formatINR(i.amountInr)}</span>
                     </span>
-                    <span className="mt-0.5 flex items-center gap-1.5 text-[13px] text-ink-soft"><Icon size={15} aria-hidden /> {i.channel === "whatsapp" ? "WhatsApp" : "Email"}. {t(i.reason)}</span>
+                    <span className="mt-0.5 flex items-center gap-1.5 text-[13px] text-ink-soft"><Icon size={15} aria-hidden /> {channel}. {t(i.reason)}</span>
                   </span>
                 </label>
                 <details className="mt-1.5 pl-[30px]">
@@ -95,7 +97,7 @@ export function MemoryCard({ rows }: { rows: HomeData["memory"] }) {
               {m.promises ? t("{n} wade: {kept} nibhaye, {broken} toote", { n: m.promises, kept: m.kept, broken: m.brokenPromises }) : t("Abhi koi wada nahi")}
               {m.paid ? `. ${m.avgLate ? t("Aam taur par {n} din late", { n: m.avgLate }) : t("Time par dete hain")}` : ""}
             </p>
-            <p className="mt-0.5 text-[13px] text-ink-soft">{LANGUAGE[m.language]}{m.channel ? `, ${m.channel === "whatsapp" ? "WhatsApp" : "email"}` : ""}. <span className="font-semibold">{t("Kyun?")}</span> {t(m.why)}.</p>
+            <p className="mt-0.5 text-[13px] text-ink-soft">{LANGUAGE[m.language]}{m.channel ? `, ${CHANNEL[m.channel][1]}` : ""}. <span className="font-semibold">{t("Kyun?")}</span> {t(m.why)}.</p>
           </li>
         ))}
       </ul>

@@ -11,6 +11,7 @@ import {
   NotebookIcon,
   PaypalLogoIcon,
   SlackLogoIcon,
+  TelegramLogoIcon,
   WhatsappLogoIcon,
   type Icon,
 } from "@phosphor-icons/react";
@@ -34,11 +35,12 @@ const META: Record<Integration, { icon: Icon; name: string; does: string }> = {
   slack: { icon: SlackLogoIcon, name: "Slack", does: "Team updates, alerts, aur bade invoice ke liye approval." },
   notion: { icon: NotebookIcon, name: "Notion", does: "Ledger ki copy, chaho to. Asli khata database mein hai." },
   twilio: { icon: WhatsappLogoIcon, name: "WhatsApp (Twilio)", does: "Reminder bhejna, customer ke jawab aur aapke hukum." },
+  telegram: { icon: TelegramLogoIcon, name: "Telegram", does: "Bill, reminder aur raseed bhejna, customer ke jawab aur aapke hukum." },
   niyam: { icon: BookOpenTextIcon, name: "Niyam", does: "GST ke sawaal ke liye CBIC circulars." },
   jira: { icon: KanbanIcon, name: "Jira", does: "Sirf purani recordings mein." },
 };
 
-const ORDER: Integration[] = ["razorpay", "paypal", "gmail", "twilio", "slack", "notion"];
+const ORDER: Integration[] = ["razorpay", "paypal", "gmail", "telegram", "twilio", "slack", "notion"];
 
 const STATUS: Record<HealthStatus, { label: string; dot: string; text: string }> = {
   ok: { label: "Theek", dot: "bg-paid", text: "text-paid-ink" },

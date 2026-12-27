@@ -9,9 +9,11 @@ import { formatIST } from "../format";
 import { guardrailConfig } from "../guardrails/config";
 import { buildPolicies, evaluatePolicies } from "../guardrails/policies";
 import { gmailSendBody } from "../integrations/gmail/parse";
+import { sendBody as telegramBody } from "../integrations/telegram/parse";
 import { messageBody } from "../integrations/twilio/parse";
 import type { Integrations } from "../integrations/types";
 import { makeReceipt, receiptUrl } from "../receipts";
+import { chatOf } from "../store/chats";
 import { getSettings } from "../store/settings";
 import { TOOLS } from "../swytch/tools";
 import { currentShop, tenantId } from "../tenant";
@@ -36,7 +38,7 @@ const ItemSchema = z.object({
   leftPaise: z.number(),
   what: z.enum(["send", "blocked", "approval"]),
   reason: z.string(),
-  channel: z.enum(["whatsapp", "email"]).nullable(),
+  channel: z.enum(["telegram", "whatsapp", "email"]).nullable(),
   text: z.string().nullable(),
 });
 export type BulkItem = z.infer<typeof ItemSchema>;
@@ -74,13 +76,14 @@ export async function previewBulk(db: Db, io: Integrations, now = new Date()): P
     else if (stage && NEEDS_OWNER.has(stage)) items.push({ ...facts, what: "approval", reason: stage === "notice" ? "Formal notice ka samay hai, iske liye alag haan chahiye" : "Aakhri reminder ka samay hai, iske liye alag haan chahiye", channel: null, text: null });
     else {
       const reach = await canReach(db, io, to, undefined, now);
+      // A joined chat wins over the place of the last answer, as in deliver().
       const channel = reach === "whatsapp" && known.get(customer.id)?.channel === "email" && to.email ? "email" : reach;
       if (!channel) {
-        stopped("Na WhatsApp hai na email");
+        stopped("Na chat hai na email");
         continue;
       }
       const text = messageText(wordsFor<Stage>("polite", how.tone) as "polite" | "firm", customer.language, { name: to.name, business: currentShop().name, amountInr: facts.amountInr, work: inv.description, invoiceId: inv.id, dueOn: inv.dueOn, payUrl: inv.payUrl });
-      const call = channel === "email" ? { tool: TOOLS.gmailSend.id, input: { params: { userId: "me" }, body: gmailSendBody({ to: to.email, subject: inv.id, text }) } } : { tool: TOOLS.whatsappSend.id, input: { body: messageBody({ to: to.phone!, text }, getEnv().TWILIO_WHATSAPP_FROM ?? "+14155238886") } };
+      const call = channel === "email" ? { tool: TOOLS.gmailSend.id, input: { params: { userId: "me" }, body: gmailSendBody({ to: to.email, subject: inv.id, text }) } } : channel === "telegram" ? { tool: TOOLS.telegramSend.id, input: { body: telegramBody({ chatId: (await chatOf(db, customer.id))!, text }) } } : { tool: TOOLS.whatsappSend.id, input: { body: messageBody({ to: to.phone!, text }, getEnv().TWILIO_WHATSAPP_FROM ?? "+14155238886") } };
       const verdict = evaluatePolicies(policies, call.tool, { ...call.input, tenant: tenantId() });
       if (verdict.decision !== "allowed") stopped("Aapke niyam is pate ya number par bhejne nahi dete");
       else items.push({ ...facts, what: "send", reason: how.why ?? "Aapka aam reminder", channel, text });

@@ -63,6 +63,17 @@ const TEXT: Record<Language, Record<Kind, Line>> = {
   },
 };
 
+/** The first message in a chat a customer has just joined. */
+export const WELCOME: Record<Language, (name: string, business: string) => string> = {
+  hinglish: (name, business) => `Namaste ${name}, ${business} ke bill aur raseed ab yahan aayenge. Kuch bhi ho to yahin jawab dein.`,
+  english: (name, business) => `Hello ${name}, bills and receipts from ${business} will now come here. You can reply here any time.`,
+  hindi: (name, business) => `नमस्ते ${name}, ${business} के बिल और रसीद अब यहाँ आएंगे। कुछ भी हो तो यहीं जवाब दें।`,
+};
+
+/** The button under a message with a payment link, where a chat has buttons. */
+const PAY_BUTTON: Record<Language, string> = { hinglish: "Payment karein", english: "Pay now", hindi: "भुगतान करें" };
+export const payButton = (lang: Language, url: string | null | undefined) => (url ? { text: PAY_BUTTON[lang], url } : undefined);
+
 const PAY: Record<Language, string> = { hinglish: "Payment link:", english: "Pay here:", hindi: "भुगतान लिंक:" };
 
 export function wordCount(text: string): number {

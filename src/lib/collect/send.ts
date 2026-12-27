@@ -7,12 +7,13 @@ import { STOP_ID } from "../guardrails/stop";
 import type { CallCtx, Integrations } from "../integrations/types";
 import { whatsappMissing } from "../integrations/twilio/live";
 import type { ExecError } from "../swytch/errors";
+import { chatOf, removeChat } from "../store/chats";
 import { isConnected } from "../store/connections";
 import { FIRST_SHOP, tenantId } from "../tenant";
 
 /**
- * One message to one customer, at most once per key. WhatsApp first (free text inside its
- * 24-hour window, an approved template outside it), email otherwise.
+ * One message to one customer, at most once per key. Telegram when the customer joined a chat, then
+ * WhatsApp (free text inside its 24-hour window, an approved template outside it), email otherwise.
  */
 
 const WINDOW_MS = 24 * 3_600_000;
@@ -35,6 +36,8 @@ export class SendError extends Error {
 /** The emergency stop caught the call. The job goes back in the queue instead of failing. */
 export class StoppedError extends SendError {}
 
+export type Channel = "telegram" | "whatsapp" | "email";
+
 export interface Outgoing {
   key: string;
   customerId: string;
@@ -51,7 +54,11 @@ export interface Outgoing {
   /** The approved template for this kind of message. Left out = the reminder template, null = there is none. */
   templateSid?: string | null;
   /** The customer answers by email, so write there first. */
-  prefer?: "whatsapp" | "email";
+  prefer?: Channel;
+  /** A document, or a message that already failed in the chat. */
+  emailOnly?: boolean;
+  /** A link shown as a button, where the chat has buttons. The text holds the same link. */
+  button?: { text: string; url: string };
 }
 
 /** The provider may have sent it although we have no answer. Sending again could message someone twice. */
@@ -63,12 +70,13 @@ const whatsappReady = (io: Integrations) => io.mode === "mock" || whatsappMissin
 const templateFor = (m: Pick<Outgoing, "templateSid">) => (m.templateSid === undefined ? getEnv().TWILIO_REMINDER_TEMPLATE_SID : (m.templateSid ?? undefined));
 
 /** Can a message reach this customer at all right now? */
-export async function canReach(db: Db, io: Integrations, to: { phone: string | null; email: string }, templateSid?: string | null, now = new Date()): Promise<"whatsapp" | "email" | null> {
+export async function canReach(db: Db, io: Integrations, to: { customerId: string; phone: string | null; email: string }, templateSid?: string | null, now = new Date()): Promise<Channel | null> {
+  if (await chatOf(db, to.customerId)) return "telegram";
   if (to.phone && whatsappReady(io) && (templateFor({ templateSid }) || (await whatsappWindowOpen(db, to.phone, now)))) return "whatsapp";
   return to.email && (await isConnected("gmail", db)) ? "email" : null;
 }
 
-export async function deliver(db: Db, io: Integrations, m: Outgoing, now = new Date(), ctx?: CallCtx): Promise<{ channel: "whatsapp" | "email"; how: string }> {
+export async function deliver(db: Db, io: Integrations, m: Outgoing, now = new Date(), ctx?: CallCtx): Promise<{ channel: Channel; how: string }> {
   const id = `out:${m.key}`;
   const own = and(eq(messages.id, id), eq(messages.workspace, tenantId()));
   const base = { workspace: tenantId(), direction: "out" as const, customerId: m.customerId, invoiceId: m.invoiceId, kind: m.kind, body: m.text };
@@ -87,8 +95,21 @@ export async function deliver(db: Db, io: Integrations, m: Outgoing, now = new D
   };
 
   let note = "";
-  if (m.prefer === "email" && m.email) note = "email, jahan se customer jawab dete hain";
-  else if (m.phone && whatsappReady(io)) {
+  // Joining the chat was the customer's own choice, so it comes before where they last answered.
+  const chatId = m.emailOnly ? null : await chatOf(db, m.customerId);
+  if (chatId) {
+    const r = await io.telegram.send({ chatId, text: m.text, button: m.button }, ctx);
+    if (r.ok) {
+      await save({ status: "sent", channel: "telegram", peer: chatId, providerId: r.value.id });
+      return { channel: "telegram", how: "Telegram" };
+    }
+    if (r.error.policyId === STOP_ID || maybeSent(r.error)) return failed(r.error);
+    // 403: the customer blocked the bot. The chat is gone until they open a new link.
+    if (r.error.httpStatus === 403) await removeChat(db, m.customerId);
+    note = "Telegram ne mana kiya, isliye email";
+  }
+  if (m.prefer === "email" && m.email) note ||= "email, jahan se customer jawab dete hain";
+  else if (!m.emailOnly && m.phone && whatsappReady(io)) {
     const sid = templateFor(m);
     const open = await whatsappWindowOpen(db, m.phone, now);
     const content = open ? { text: m.text } : sid && m.template ? { template: { sid, variables: m.template } } : null;
@@ -112,14 +133,24 @@ export async function deliver(db: Db, io: Integrations, m: Outgoing, now = new D
   return { channel: "email", how: note || "email" };
 }
 
-/** Tell the owner now: Slack when connected, WhatsApp too when its 24-hour window is open. Never throws. */
+/** Write to the owner in their own chat: Telegram when joined, else WhatsApp inside its 24-hour window. Null = no chat to write to. */
+export async function chatWithOwner(db: Db, io: Integrations, text: string, now = new Date()): Promise<{ channel: Channel; error: ExecError | null } | null> {
+  const chatId = await chatOf(db, null);
+  if (chatId) {
+    const r = await io.telegram.send({ chatId, text });
+    return { channel: "telegram", error: r.ok ? null : r.error };
+  }
+  const to = tenantId() === FIRST_SHOP ? getEnv().OWNER_WHATSAPP : undefined;
+  if (!to || !(await whatsappWindowOpen(db, to, now))) return null;
+  const r = await io.whatsapp.send({ to, text });
+  return { channel: "whatsapp", error: r.ok ? null : r.error };
+}
+
+/** Tell the owner now: Slack when connected, and their own chat. Never throws. */
 export async function tellOwner(db: Db, io: Integrations, text: string): Promise<void> {
-  const env = getEnv();
   // Without Slack the owner still sees it as a decision on the home screen.
   const slack = (await isConnected("slack", db)) ? await io.slack.postAlert(text) : null;
   if (slack && !slack.ok) console.warn("[collect] owner alert did not reach Slack:", slack.error.message);
-  if (tenantId() === FIRST_SHOP && env.OWNER_WHATSAPP && (await whatsappWindowOpen(db, env.OWNER_WHATSAPP))) {
-    const r = await io.whatsapp.send({ to: env.OWNER_WHATSAPP, text });
-    if (!r.ok) console.warn("[collect] owner alert did not reach WhatsApp:", r.error.message);
-  }
+  const chat = await chatWithOwner(db, io, text);
+  if (chat?.error) console.warn(`[collect] owner alert did not reach ${chat.channel}:`, chat.error.message);
 }

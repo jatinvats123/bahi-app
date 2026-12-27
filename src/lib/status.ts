@@ -3,6 +3,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { getBill } from "./collect/books";
 import type { Db } from "./db/client";
 import { jobs, type JobRow } from "./db/schema";
+import { telegramMissing } from "./integrations/telegram/live";
 import { whatsappMissing } from "./integrations/twilio/live";
 import { getEnv } from "./env";
 import { connectionMap } from "./store/connections";
@@ -38,6 +39,7 @@ export interface StatusData {
 
 const PROVIDERS = [
   { id: "razorpay", name: "Razorpay", does: "Payment link aur paisa aane ki khabar" },
+  { id: "telegram", name: "Telegram", does: "Customer aur aapko message" },
   { id: "twilio", name: "WhatsApp", does: "Customer aur aapko message" },
   { id: "gmail", name: "Gmail", does: "Email bhejna aur jawab padhna" },
   { id: "slack", name: "Slack", does: "Team ko khabar" },
@@ -57,7 +59,7 @@ const PROBLEM: Record<string, string> = {
 export const JOB_NAME: Record<string, string> = {
   "reminder.send": "Reminder",
   "inbox.poll": "Email ke jawab padhna",
-  "whatsapp.in": "WhatsApp message samajhna",
+  "whatsapp.in": "Chat message samajhna",
   "whatsapp.fallback": "Reminder email",
   "summary.send": "Subah ka hisaab",
   "payment.confirm": "Payment ki khabar",
@@ -76,7 +78,8 @@ export async function getStatus(db: Db): Promise<StatusData> {
   const calls = await lastCalls(db);
   const providers = PROVIDERS.map((p): ProviderStatus => {
     const c = calls.get(p.id);
-    const ready = p.id === "twilio" ? (getEnv().SWYTCH_MODE === "mock" ? tenantId() === FIRST_SHOP : whatsappMissing().length === 0) : connected.get(p.id) === "connected";
+    const missing = p.id === "twilio" ? whatsappMissing : p.id === "telegram" ? telegramMissing : null;
+    const ready = missing ? (getEnv().SWYTCH_MODE === "mock" ? tenantId() === FIRST_SHOP : missing().length === 0) : connected.get(p.id) === "connected";
     const trouble = Boolean(c?.failedAt && (!c.okAt || c.failedAt > c.okAt) && c.problem !== "not_found");
     return { ...p, state: !ready ? "off" : trouble ? "trouble" : c?.okAt ? "ok" : "unused", okAt: c?.okAt?.toISOString() ?? null, failedAt: trouble ? c!.failedAt!.toISOString() : null, problem: trouble ? (PROBLEM[c!.problem ?? "unknown"] ?? PROBLEM.unknown!) : null };
   });

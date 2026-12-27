@@ -19,6 +19,7 @@ export const POLICY_IDS = {
   refundUnknownPayment: "block-refund-unknown-payment",
   cardNumbers: "block-card-numbers-outgoing",
   knownNumbers: "whatsapp-known-numbers-only",
+  knownChats: "telegram-known-chats-only",
 } as const;
 export type BahiPolicyId = (typeof POLICY_IDS)[keyof typeof POLICY_IDS];
 
@@ -31,6 +32,7 @@ export const POLICY_TARGETS = {
   linkRefund: "razorpay.payment.refund",
   slackPost: "slack.chat.postmessage.create",
   whatsappSend: "twilio.message.create",
+  telegramSend: "telegram.message.send",
   notionCreate: "notion.page.create",
   notionUpdate: "notion.page.update",
 } as const;
@@ -194,6 +196,7 @@ export interface ShopRules {
   refundBlockThresholdInr: number;
   allowedRecipients: string[];
   allowedNumbers: string[];
+  allowedChats: string[];
 }
 
 export interface GuardrailConfig {
@@ -205,6 +208,8 @@ export interface GuardrailConfig {
   allowedRecipients: string[];
   /** Every WhatsApp number Bahi may message, "+91..." (clients and the owner). */
   allowedNumbers: string[];
+  /** Every Telegram chat that joined through a one-time link from the owner. */
+  allowedChats: string[];
   /** "desk" (default): POLICY_BLOCKED unless Bahi's approval stamp is present. "native": REQUIRES_APPROVAL (Swytchcode Business plan). */
   approvalMode: "desk" | "native";
   /**
@@ -230,7 +235,7 @@ function perShop(cfg: GuardrailConfig, key: "approvalThresholdInr" | "refundBloc
 }
 
 /** Blocks unless `ok(list)` holds for the tenant's own list. */
-function onlyOwn(cfg: GuardrailConfig, key: "allowedRecipients" | "allowedNumbers", ok: (list: string[]) => Condition | null, always: Condition): Condition {
+function onlyOwn(cfg: GuardrailConfig, key: "allowedRecipients" | "allowedNumbers" | "allowedChats", ok: (list: string[]) => Condition | null, always: Condition): Condition {
   const own = cfg.shops
     ? cfg.shops.flatMap((s): Condition[] => {
         const c = ok(s[key]);
@@ -378,7 +383,7 @@ function razorpayPolicies(cfg: GuardrailConfig): Policy[] {
     {
       id: POLICY_IDS.cardNumbers,
       description: "No card numbers in outgoing text",
-      target: [POLICY_TARGETS.linkCreate, POLICY_TARGETS.linkRefund, POLICY_TARGETS.slackPost, POLICY_TARGETS.whatsappSend, POLICY_TARGETS.notionCreate, POLICY_TARGETS.notionUpdate],
+      target: [POLICY_TARGETS.linkCreate, POLICY_TARGETS.linkRefund, POLICY_TARGETS.slackPost, POLICY_TARGETS.whatsappSend, POLICY_TARGETS.telegramSend, POLICY_TARGETS.notionCreate, POLICY_TARGETS.notionUpdate],
       when: { field: "$strings", operator: "contains_pii", value: ["card"] },
       action: { type: "POLICY_BLOCKED", message: "Outgoing text contains a card number." },
       tests: [
@@ -410,6 +415,8 @@ export function buildPolicies(cfg: GuardrailConfig): Policy[] {
   const toKnownNumber = (list: string[]): Condition | null => (list.length ? { field: "To", operator: "in", value: whatsapp(list) } : null);
   const reachable = cfg.shops ? cfg.shops.find((s) => s.allowedNumbers.length) : { id: "", allowedNumbers: cfg.allowedNumbers };
   const sample = whatsapp(reachable?.allowedNumbers ?? [])[0];
+  const toKnownChat = (list: string[]): Condition | null => (list.length ? { field: "chat_id", operator: "in", value: [...new Set(list)].sort() } : null);
+  const joined = cfg.shops ? cfg.shops.find((s) => s.allowedChats.length) : { id: "", allowedChats: cfg.allowedChats };
   const large = perShop(cfg, "approvalThresholdInr", (inr) => ({ field: "body", operator: "matches", value: moneyOver("unit_amount", inr, cfg.inrPerUsd) }));
   const approvalMsg = `Invoice above ${cfg.shops ? "this shop's limit" : `Rs ${cfg.approvalThresholdInr.toLocaleString("en-IN")}`} needs the owner's approval before it reaches PayPal.`;
 
@@ -469,6 +476,17 @@ export function buildPolicies(cfg: GuardrailConfig): Policy[] {
       tests: [
         ...(sample ? [{ name: "a client's number", args: { $tenant: reachable!.id, params: { AccountSid: "ACtest" }, body: { To: sample, From: "whatsapp:+14155238886", Body: "Namaste" } }, expect: "allow" as const }] : []),
         { name: "a stranger's number", args: { params: { AccountSid: "ACtest" }, body: { To: "whatsapp:+15005550006", From: "whatsapp:+14155238886", Body: "Namaste" } }, expect: "block" },
+      ],
+    },
+    {
+      id: POLICY_IDS.knownChats,
+      description: "Telegram only joined chats",
+      target: [POLICY_TARGETS.telegramSend],
+      when: onlyOwn(cfg, "allowedChats", toKnownChat, { field: "chat_id", operator: "exists" }),
+      action: { type: "POLICY_BLOCKED", message: "This Telegram chat did not join through the owner's link. Bahi only messages chats it knows." },
+      tests: [
+        ...(joined?.allowedChats[0] ? [{ name: "a chat that joined", args: { $tenant: joined.id, body: { chat_id: joined.allowedChats[0], text: "Namaste" } }, expect: "allow" as const }] : []),
+        { name: "a stranger's chat", args: { body: { chat_id: "1", text: "Namaste" } }, expect: "block" },
       ],
     },
   ];

@@ -50,7 +50,7 @@ export interface HealthReport {
 }
 
 /** Provider slugs as the swy CLI spells them (see its "run swytchcode auth connect Slack" hints). */
-export const PROVIDER_SLUG: Record<Integration, string> = { razorpay: "razorpay", paypal: "PayPal", gmail: "Gmail", slack: "Slack", notion: "Notion", twilio: "twilio --library whatsapp", niyam: "niyam", jira: "Jira" };
+export const PROVIDER_SLUG: Record<Integration, string> = { razorpay: "razorpay", paypal: "PayPal", gmail: "Gmail", slack: "Slack", notion: "Notion", twilio: "twilio --library whatsapp", telegram: "telegram --library bot", niyam: "niyam", jira: "Jira" };
 
 const SLOW_MS = 6000;
 
@@ -117,6 +117,10 @@ export function checkIntegrations(i: Integrations): Promise<IntegrationHealth[]>
       if (i.mode === "mock") return success("mock");
       const missing = whatsappMissing();
       return missing.length ? failure<string>({ kind: "not_found", message: `set ${missing.join(", ")}. Until then reminders go by email.` }) : success("number and signing token are set");
+    }),
+    check("telegram", "Check the bot", async () => {
+      const r = await i.telegram.bot();
+      return r.ok ? { ...r, value: `@${r.value.username}` } : r;
     }),
     check("slack", "List channels", async () => {
       const r = await i.slack.resolveChannel(env.SLACK_OPS_CHANNEL);

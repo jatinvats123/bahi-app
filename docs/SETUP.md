@@ -37,7 +37,19 @@ Control policy has blocked this file"). Run Bahi in Docker instead (section 0b);
 The four calls (create, find, fetch, cancel a link, and refund) are a hand-written Swytchcode provider in
 `.swytchcode/integrations/Razorpay/payment_links`. Razorpay has one address for test and live; the key decides.
 
+## 0a1. Telegram (free, optional)
+
+1. In Telegram open @BotFather, send `/newbot`, choose a name and a username ending in `bot`. Put the token in `.env` as `TELEGRAM_BOT_TOKEN`.
+2. Restart (`docker compose up -d`). The start script gives the token to Swytchcode, and Bahi tells Telegram its address (`BAHI_PUBLIC_URL` must be https).
+3. Settings > Telegram: make a one-time link for yourself and open it on your phone, then one for each customer. A chat without a link gets nothing.
+
+Telegram puts the token in the web address, and Swytchcode writes addresses to its audit log. So Swytchcode sends the token as a
+header, which it hides, to a relay inside Bahi that listens on 127.0.0.1:8788 only (`src/lib/integrations/telegram/relay.ts`).
+
 ## 0a2. WhatsApp (Twilio, optional)
+
+New Twilio trial accounts only send Twilio's own templates and no longer have the WhatsApp sandbox (checked 28 Dec 2026), so this needs an upgraded account.
+
 
 1. Twilio console: copy the Account SID and Auth Token. For testing, open Messaging > Try it out > WhatsApp sandbox and join it from each phone.
 2. Fill `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM` and `OWNER_WHATSAPP`. Docker connects Swytchcode for you; otherwise run `swy auth connect twilio --library whatsapp --tenant owner` (user name = SID, password = token).

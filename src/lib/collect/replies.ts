@@ -104,7 +104,7 @@ export async function applyLabel(db: Db, io: Integrations, reply: ReplyRow, c: R
       detail: `"${quote(reply.text)}"`,
     });
     await why(c.label === "dispute" ? `Vivaad, sab roka: ${who}` : `Automatic messages band: ${name}`, c.label === "dispute" ? "Vivaad mein sab reminder band" : "Naraz customer ko automatic message nahi", "Reminder band, aapko bataya");
-    await tellOwner(db, io, c.label === "dispute" ? `Vivaad: ${who}. Customer kehte hain: "${quote(reply.text)}". Saare reminder rok diye.` : `${name} naraz lag rahe hain: "${quote(reply.text)}". Automatic messages band hain, aap khud baat karein.`);
+    await tellOwner(db, io, c.label === "dispute" ? `Dispute: ${who}. The customer says: "${quote(reply.text)}". All reminders are stopped.` : `${name} sounds upset: "${quote(reply.text)}". Automatic messages are off, please talk to them yourself.`);
     return;
   }
   if (!open) return why(`${LABEL_NAME[c.label]}: ${who}`, "Koi khula bill nahi", "Kuch karne ki zaroorat nahi");

@@ -10,7 +10,7 @@ import { z } from "zod";
  */
 
 /** "jira" is only here so runs recorded before December 2026 still parse; no live code uses it. */
-export const INTEGRATIONS = ["razorpay", "paypal", "gmail", "slack", "notion", "twilio", "niyam", "jira"] as const;
+export const INTEGRATIONS = ["razorpay", "paypal", "gmail", "slack", "notion", "twilio", "telegram", "niyam", "jira"] as const;
 export const IntegrationSchema = z.enum(INTEGRATIONS);
 export type Integration = z.infer<typeof IntegrationSchema>;
 

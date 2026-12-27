@@ -267,10 +267,10 @@ export const messages = pgTable(
     id: text("id").primaryKey(),
     workspace: text("workspace").notNull(),
     direction: text("direction", { enum: ["in", "out"] }).notNull(),
-    channel: text("channel", { enum: ["whatsapp", "email"] }).notNull(),
+    channel: text("channel", { enum: ["telegram", "whatsapp", "email"] }).notNull(),
     customerId: text("customer_id"),
     invoiceId: text("invoice_id"),
-    /** Phone number or email address on the other side. */
+    /** Phone number, email address or Telegram chat on the other side. */
     peer: text("peer").notNull(),
     body: text("body").notNull(),
     /** Outgoing: the stage or kind of message. */
@@ -371,6 +371,29 @@ export const approvalLinks = pgTable("approval_links", {
   usedAt: at("used_at"),
 });
 
+/** Which Telegram chat belongs to whom. No customer = the owner. */
+export const chats = pgTable(
+  "chats",
+  {
+    workspace: text("workspace").notNull(),
+    chatId: text("chat_id").notNull(),
+    customerId: text("customer_id").references(() => customers.id, { onDelete: "cascade" }),
+    /** What the person calls themselves on Telegram, so the owner can see who joined. */
+    name: text("name").notNull().default(""),
+    linkedAt: at("linked_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.workspace, t.chatId] })],
+);
+
+/** One-time codes that join a chat to a person. Only the hash is stored. */
+export const chatLinks = pgTable("chat_links", {
+  codeHash: text("code_hash").primaryKey(),
+  workspace: text("workspace").notNull(),
+  customerId: text("customer_id").references(() => customers.id, { onDelete: "cascade" }),
+  expiresAt: at("expires_at").notNull(),
+  usedBy: text("used_by"),
+});
+
 /** A bulk action the owner looks at first. Only the confirmed items are ever queued. */
 export const bulkPlans = pgTable(
   "bulk_plans",
@@ -430,6 +453,7 @@ export const providerCalls = pgTable(
   (t) => [primaryKey({ columns: [t.workspace, t.provider] })],
 );
 
+export type ChatRow = typeof chats.$inferSelect;
 export type ReceiptRow = typeof receipts.$inferSelect;
 export type BulkPlanRow = typeof bulkPlans.$inferSelect;
 export type ShopRow = typeof shops.$inferSelect;

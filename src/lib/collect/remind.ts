@@ -15,7 +15,7 @@ import { buildNotice } from "./notice";
 import { suggestPlan, type PlanPart } from "./plan-parts";
 import { dayDiff, dayKey, inSendWindow, NEEDS_OWNER, nextSendTime, nextStage, parseStageDays, reminderKey, STAGES, type ReminderKind, type Stage } from "./schedule";
 import { deliver, SendError } from "./send";
-import { messageText } from "./text";
+import { messageText, payButton } from "./text";
 
 /** Follow-ups on unpaid bills: what is due (planReminders) and sending one (sendReminder). */
 
@@ -179,13 +179,14 @@ export async function sendReminder(db: Db, io: Integrations, key: string, job: R
     prefer: known.channel ?? undefined,
     subject: notice ? `Formal notice: ${inv.id}, ${formatINR(amountInr)}` : `${inv.description}: ${formatINR(amountInr)} (${inv.id})`,
     text,
-    // The notice itself is the document; WhatsApp only gets the short cover.
+    // The notice itself is the document; a chat only gets the short cover.
     ...(notice ? { emailText: `${text}\n\n----------\n\n${notice.text}` } : {}),
+    button: payButton(customer.language, inv.payUrl),
     template: job.kind === "final" || job.kind === "notice" || job.kind === "plan" ? null : { "1": to.name, "2": formatINR(amountInr), "3": inv.id, "4": inv.payUrl ?? "" },
   }, now);
-  // The notice must arrive as a document, so a WhatsApp cover is always followed by the email.
-  if (notice && sent.channel === "whatsapp") {
-    await deliver(db, io, { key: `${key}:doc`, ...ref, kind: "notice", phone: null, email: to.email, subject: `Formal notice: ${inv.id}, ${formatINR(amountInr)}`, text, emailText: `${text}\n\n----------\n\n${notice.text}`, template: null }, now);
+  // The notice must arrive as a document, so a cover in a chat is always followed by the email.
+  if (notice && sent.channel !== "email") {
+    await deliver(db, io, { key: `${key}:doc`, ...ref, kind: "notice", emailOnly: true, phone: null, email: to.email, subject: `Formal notice: ${inv.id}, ${formatINR(amountInr)}`, text, emailText: `${text}\n\n----------\n\n${notice.text}`, template: null }, now);
   }
 
   const patch: Parameters<typeof updateInvoice>[2] = { lastReminderOn: dayKey(now) };
