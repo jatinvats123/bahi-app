@@ -1,12 +1,15 @@
 import "server-only";
-import { and, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, gte } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { actions, customers, invoices, replies, type ActionRow, type DecisionRow } from "../db/schema";
+import { actions, customers, replies, type ActionRow, type DecisionRow } from "../db/schema";
 import { formatDateIST, formatINR } from "../format";
+import { forOwner } from "../i18n/owner";
 import { getSettings } from "../store/settings";
 import { tenantId } from "../tenant";
 import { leftInr, openBills, openDecisions, type Bill } from "./books";
-import { addDays, dayDiff, dayKey } from "./schedule";
+import { openBulk, type BulkPlan } from "./bulk";
+import { approachFor, memories, NO_MEMORY, type Memory } from "./memory";
+import { addDays, dayDiff, dayKey, parseStageDays } from "./schedule";
 
 /** The owner's home screen: simple rules over the payment history, each with its reason in words. */
 
@@ -35,6 +38,10 @@ export interface HomeData {
   decisions: (Pick<DecisionRow, "id" | "kind" | "title" | "detail" | "payload" | "invoiceId"> & { at: string })[];
   paused: { invoiceId: string; client: string; why: string }[];
   why: (Pick<ActionRow, "id" | "what" | "trigger" | "rule" | "result"> & { at: string })[];
+  /** Customers with an open bill and something to remember. */
+  memory: (Pick<Memory, "promises" | "kept" | "brokenPromises" | "paid" | "language" | "channel"> & { customerId: string; client: string; avgLate: number; why: string })[];
+  /** A reminder list waiting for the owner. */
+  bulk: BulkPlan | null;
   replies: { id: string; client: string; text: string; label: string; corrected: boolean }[];
 }
 
@@ -46,12 +53,7 @@ const AGES: { label: string; max: number }[] = [
 ];
 const day = (key: string) => formatDateIST(`${key}T12:00:00+05:30`);
 
-export interface History {
-  /** Bills paid in full, and how many days after the due date on average (never below 0). */
-  paid: number;
-  avgLate: number;
-  brokenPromises: number;
-}
+export type History = Pick<Memory, "paid" | "avgLate" | "brokenPromises">;
 
 /** Simple rules, checked from worst to best. */
 export function riskOf(h: History, lateNow: number): { risk: Risk; reason: string } {
@@ -77,26 +79,7 @@ export function expectedDate(b: Bill, h: History, risk: Risk, today: string): { 
   return { on: addDays(today, 7), reason: "reminder ke baad ek hafte mein" };
 }
 
-async function histories(db: Db, today: string): Promise<Map<string, History>> {
-  const workspace = tenantId();
-  const out = new Map<string, History>();
-  const of = (id: string) => out.get(id) ?? out.set(id, { paid: 0, avgLate: 0, brokenPromises: 0 }).get(id)!;
-  const paid = await db.select({ customer: invoices.customerId, dueOn: invoices.dueOn, paidOn: invoices.paidOn }).from(invoices).where(and(eq(invoices.workspace, workspace), isNotNull(invoices.paidOn)));
-  for (const p of paid) {
-    const h = of(p.customer);
-    h.avgLate = (h.avgLate * h.paid + Math.max(0, dayDiff(p.dueOn, p.paidOn!))) / (h.paid + 1);
-    h.paid++;
-  }
-  const said = await db
-    .select({ customer: replies.customerId, on: sql<string>`coalesce(${replies.correctedDate}, ${replies.promisedDate})::text`, paidOn: invoices.paidOn })
-    .from(replies)
-    .innerJoin(invoices, eq(invoices.id, replies.invoiceId))
-    .where(and(eq(replies.workspace, workspace), sql`coalesce(${replies.correctedLabel}, ${replies.label}) = 'promise'`, sql`coalesce(${replies.correctedDate}, ${replies.promisedDate}) is not null`));
-  for (const s of said) if (s.on < today && (!s.paidOn || s.paidOn > s.on)) of(s.customer).brokenPromises++;
-  return out;
-}
-
-const PAUSED: Record<string, string> = { owner: "Aapne reminder band kiye", paid_claim: "Payment ka daava, aapke jawab ka intezaar", needs_time: "Samay maanga, plan aapke saamne", unclear: "Jawab saaf nahi, aapse poocha" };
+const PAUSED: Record<string, string> = { owner: "Aapne reminder band kiye", paid_claim: "Payment ka daava, aapke jawab ka intezaar", broken: "2 wade toote, aapke faisle ka intezaar", needs_time: "Samay maanga, plan aapke saamne", unclear: "Jawab saaf nahi, aapse poocha" };
 
 export async function getHome(db: Db, now = new Date()): Promise<HomeData> {
   const workspace = tenantId();
@@ -104,7 +87,8 @@ export async function getHome(db: Db, now = new Date()): Promise<HomeData> {
   const monthEnd = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).toISOString().slice(0, 10);
   const settings = await getSettings(db);
   const open = await openBills(db);
-  const history = await histories(db, today);
+  const history = await memories(db, today);
+  const stages = parseStageDays(settings.stageDays);
 
   const overdue = AGES.map((a) => ({ label: a.label, inr: 0, count: 0 }));
   const bills: ExpectedBill[] = [];
@@ -116,7 +100,7 @@ export async function getHome(db: Db, now = new Date()): Promise<HomeData> {
       row.inr += left;
       row.count++;
     }
-    const h = history.get(b.inv.customerId) ?? { paid: 0, avgLate: 0, brokenPromises: 0 };
+    const h = history.get(b.inv.customerId) ?? NO_MEMORY;
     const r = riskOf(h, late);
     const e = expectedDate(b, h, r.risk, today);
     bills.push({ invoiceId: b.inv.id, client: b.customer.name, leftInr: left, expectedOn: e.on, risk: r.risk, reason: r.reason === e.reason ? r.reason : `${e.reason}; ${r.reason}` });
@@ -141,6 +125,12 @@ export async function getHome(db: Db, now = new Date()): Promise<HomeData> {
       const why = b.customer.pauseReason ? (b.customer.pauseReason === "dispute" ? "Vivaad chal raha hai" : "Customer naraz, messages band") : b.inv.pauseReason === "promise" && b.inv.promisedOn ? `${day(b.inv.promisedOn)} ka wada` : PAUSED[b.inv.pauseReason ?? ""];
       return why ? [{ invoiceId: b.inv.id, client: b.customer.name, why }] : [];
     }),
+    memory: [...new Map(open.map((b) => [b.customer.id, b.customer.name]))].flatMap(([customerId, client]) => {
+      const m = history.get(customerId) ?? NO_MEMORY;
+      if (!m.promises && !m.paid && !m.channel) return [];
+      return [{ customerId, client, promises: m.promises, kept: m.kept, brokenPromises: m.brokenPromises, paid: m.paid, avgLate: Math.round(m.avgLate), language: m.language, channel: m.channel, why: approachFor(m, stages).why ?? "Abhi aam reminder, thodi aur jaankari chahiye" }];
+    }),
+    bulk: await openBulk(db, now),
     why: recent.map((a) => ({ id: a.id, what: a.what, trigger: a.trigger, rule: a.rule, result: a.result, at: a.at.toISOString() })),
     replies: heard.map((r) => ({ id: r.replies.id, client: r.customers.name, text: r.replies.text, label: r.replies.correctedLabel ?? r.replies.label, corrected: r.replies.correctedLabel !== null })),
   };
@@ -152,11 +142,11 @@ export function summaryText(h: HomeData, business: string): string {
   const worst = h.overdue.filter((a) => a.count).at(-1);
   const names = h.promisesToday.map((p) => p.client).slice(0, 3).join(", ");
   return [
-    `Namaste, ${business}. Aaj ${day(h.today)}.`,
-    `Aana baaki: ${formatINR(h.dueInr)} (${h.dueCount} bill).`,
-    `Late: ${formatINR(late)}${worst ? `, sabse purana ${worst.label}` : ""}.`,
-    `Aaj ke wade: ${h.promisesToday.length ? `${h.promisesToday.length} (${names})` : "koi nahi"}.`,
-    `Is mahine umeed: ${formatINR(h.expectedThisMonthInr)}.`,
-    `Aapke faisle: ${h.decisions.length || "koi nahi"}.`,
+    `Good morning, ${business}. ${day(h.today)}.`,
+    `To receive: ${formatINR(h.dueInr)} (${h.dueCount} ${h.dueCount === 1 ? "bill" : "bills"}).`,
+    `Late: ${formatINR(late)}${worst ? `, the oldest ${forOwner(worst.label)}` : ""}.`,
+    `Promised for today: ${h.promisesToday.length ? `${h.promisesToday.length} (${names})` : "none"}.`,
+    `Expected this month: ${formatINR(h.expectedThisMonthInr)}.`,
+    `Waiting for your decision: ${h.decisions.length || "nothing"}.`,
   ].join("\n");
 }

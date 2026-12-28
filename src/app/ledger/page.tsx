@@ -33,7 +33,7 @@ export default function LedgerPage() {
       <div className="pb-16">
         <PageHeader
           title={t("Ledger")}
-          lead={t("{businessName} ka khata. Paisa tabhi \"paid\" hota hai jab Razorpay ka verified webhook aaye ya aap khud batayein.", { businessName: config.businessName })}
+          lead={t("{businessName} ka khata. Paisa tabhi \"paid\" hota hai jab Razorpay pakki khabar de ya aap khud batayein.", { businessName: config.businessName })}
           margin={<span className="num text-[11px] text-ink-faint-text">{formatDateIST(now)}</span>}
         />
 

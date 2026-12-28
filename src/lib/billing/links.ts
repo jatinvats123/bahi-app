@@ -14,10 +14,17 @@ export type LinkResult =
   | { state: "unknown"; error: ExecError }
   | { state: "failed"; error: ExecError };
 
+/** A Razorpay test account may make 30 links in all, cancelled ones included. Waiting does not help. */
+export function isTestLimit(e: Pick<ExecError, "message">): boolean {
+  return /test mode limit of \d+ reached/i.test(e.message);
+}
+
 /** The request may have reached Razorpay even though we have no answer. */
 export function replyLost(e: ExecError): boolean {
+  if (isTestLimit(e)) return false;
   if (e.kind === "timeout" || e.kind === "network") return true;
-  if ((e.httpStatus ?? 0) >= 500) return true;
+  // 429: not taken. It cannot be made again at once (the repeat rule counts it), so it takes the same way: look, then queue.
+  if ((e.httpStatus ?? 0) >= 500 || e.httpStatus === 429) return true;
   return /reference_id.*(exist|taken|unique)/i.test(e.message);
 }
 

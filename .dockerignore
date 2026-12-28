@@ -8,6 +8,8 @@ test-results
 playwright-report
 .tmp
 docs/screenshots
-ml/data
+ml/data/*
+!ml/data/train.jsonl
+!ml/data/holdout.csv
 ml/.venv
 .swytchcode/integrations/policies.json

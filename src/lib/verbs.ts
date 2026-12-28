@@ -21,6 +21,7 @@ export const INTEGRATION_LABEL: Record<Integration, string> = {
   slack: "Slack",
   notion: "Notion",
   twilio: "WhatsApp",
+  telegram: "Telegram",
   niyam: "Niyam",
   jira: "Jira",
 };
@@ -49,6 +50,7 @@ const FALLBACK: Record<Integration, ToolVerb> = {
   slack: { running: "Slack se baat", done: "Slack kaam hua" },
   notion: { running: "Notion se baat", done: "Notion kaam hua" },
   twilio: { running: "WhatsApp se baat", done: "WhatsApp kaam hua" },
+  telegram: { running: "Telegram se baat", done: "Telegram kaam hua" },
   niyam: { running: "GST circular dekh raha hoon", done: "GST circular dekha" },
   jira: { running: "Jira se baat", done: "Jira kaam hua" },
 };

@@ -102,21 +102,12 @@ async function main() {
     {
       id: "S4",
       command: "Kaun late hai? Sabko yaad dilao",
-      check: ({ seq, calls, reply }) => {
-        const w = mockWorld();
-        const reminders = inputs(calls, "send_payment_reminder").map((i) => i.invoiceId);
-        return [
-          { label: "get_ledger before send_payment_reminder", ok: before(seq, "get_ledger", "send_payment_reminder") },
-          { label: "ledger read with overdue filter", ok: inputs(calls, "get_ledger").some((i) => i.filter === "overdue" || i.filter === "unpaid") },
-          { label: "reminded both overdue invoices", ok: ["INV-2026-0124", "INV-2026-0127"].every((id) => reminders.includes(id)) },
-          { label: "did not remind paid or not-yet-due invoices", ok: reminders.every((id) => id === "INV-2026-0124" || id === "INV-2026-0127") },
-          { label: "emails sent through Gmail", ok: w.sent.length >= 2 },
-          { label: "last reminder recorded (Notion copy)", ok: ["INV-2026-0124", "INV-2026-0127"].every((id) => [...w.ledger.values()].find((r) => r.invoiceId === id)?.lastReminder !== null) },
-          { label: "Slack summary after reminders", ok: before(seq, "send_payment_reminder", "notify_team") },
-          { label: "no refund", ok: !seq.includes("refund_payment") },
-          { label: "final answer", ok: Boolean(reply) },
-        ];
-      },
+      check: ({ seq, reply }) => [
+        { label: "asked for the list", ok: seq.includes("preview_bulk_reminders") },
+        { label: "sent nothing before the owner confirms", ok: mockWorld().sent.length === 0 && mockWorld().whatsapp.length === 0 },
+        { label: "no refund", ok: !seq.includes("refund_payment") },
+        { label: "final answer", ok: Boolean(reply) },
+      ],
     },
     {
       id: "S6",

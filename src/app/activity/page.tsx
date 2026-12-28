@@ -1,4 +1,4 @@
-import { BookOpenTextIcon, CurrencyInrIcon, EnvelopeSimpleIcon, KanbanIcon, NotebookIcon, PaypalLogoIcon, SlackLogoIcon, WhatsappLogoIcon } from "@phosphor-icons/react/ssr";
+import { BookOpenTextIcon, CurrencyInrIcon, EnvelopeSimpleIcon, KanbanIcon, NotebookIcon, PaypalLogoIcon, SlackLogoIcon, TelegramLogoIcon, WhatsappLogoIcon } from "@phosphor-icons/react/ssr";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/shell/PageHeader";
@@ -15,7 +15,7 @@ import { getT } from "@/lib/i18n/server";
 
 export const metadata: Metadata = { title: "Activity" };
 
-const ICON = { niyam: BookOpenTextIcon, razorpay: CurrencyInrIcon, paypal: PaypalLogoIcon, gmail: EnvelopeSimpleIcon, slack: SlackLogoIcon, notion: NotebookIcon, twilio: WhatsappLogoIcon, jira: KanbanIcon } as const;
+const ICON = { niyam: BookOpenTextIcon, razorpay: CurrencyInrIcon, paypal: PaypalLogoIcon, gmail: EnvelopeSimpleIcon, slack: SlackLogoIcon, notion: NotebookIcon, twilio: WhatsappLogoIcon, telegram: TelegramLogoIcon, jira: KanbanIcon } as const;
 
 const STATUS_TEXT: Record<RunRecord["status"], string> = {
   running: "Chal raha tha",
@@ -84,7 +84,7 @@ async function RunRow({ run }: { run: RunRecord }) {
               &ldquo;{run.command}&rdquo;
             </Link>
             <p className="mt-1 text-[13.5px] text-ink-soft">
-              <span className="font-semibold text-ink">{STATUS_TEXT[run.status]}.</span> {view.final ?? view.error?.message ?? ""}
+              <span className="font-semibold text-ink">{t(STATUS_TEXT[run.status])}.</span> {t(view.final ?? view.error?.message ?? "")}
             </p>
           </div>
           {view.stamp ? <Stamp kind={view.stamp} size="sm" animate={false} className="mt-1 shrink-0" /> : null}
@@ -164,7 +164,7 @@ export default function ActivityPage() {
       <div className="pb-16">
         <PageHeader
           title={t("Activity")}
-          lead={t("Har run ka poora record: kya samjha, kaunsa tool chala, policy ne kya kaha, aur nateeja.")}
+          lead={t("Har kaam ka poora record: kya samjha, kya kiya, niyam ne kya kaha, aur nateeja.")}
         />
 
         {source === "fixtures" ? (

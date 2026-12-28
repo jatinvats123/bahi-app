@@ -12,6 +12,73 @@ Running log across phases. Update at the end of every phase (see CLAUDE.md secti
 - [-] 6. Laya System-1 layer (optional): **skipped** by decision (26 Sep); Laya removed from UI, env and docs
 - [x] **7. Demo hardening and submission** (26 Sep 2026): `demo:reset`, failure drills, network hardening, README + architecture diagram, runbook, pitch; S1-S6 verified live after a reset
 
+## Owner alerts by email (28 Dec 2026)
+
+- **Why**: Holiday Hacks, Swytchcode's suggested track "Break the agent" asks that every blocked or suspicious attempt emails the owner through Swytchcode's Gmail: what was tried, what stopped it, the words behind it. Bahi only had Slack.
+- **Done**: table `alerts` (migration 0005), written by code where something is stopped, emailed within about 15 seconds. All 15 attacks on `/attack` write their alert through the normal code path, and the page and the receipt say whether the email went out. Settings, Guardrails shows the address and what is waiting.
+- **Decisions**: the alert passes the emergency stop, because otherwise pressing stop silences the alarm. After 10 emails in an hour the rest are grouped every 15 minutes; a new kind of attempt does not wait. Visitors' attacks on `/attack` go to the owner of the first shop and are counted apart. A large bill waiting for a yes is not an alert.
+- **Found while building**: the alert lands in the inbox Bahi reads and quotes the attacker, so Bahi would have raised an alert about its own alert. The inbox search now leaves out mail with "Bahi alert" in the subject.
+- **Verified**: 304 unit tests (mock mode, and the live runtime with only the Swytchcode program replaced), 15 of 15 attacks and 4 of 4 actions with `npm run attacks` in mock mode, browser tests. The Swytchcode program on this laptop is too old for the version-2 policies, so the changed address list was not checked against the real one; the rules themselves did not change.
+- **Tests**: the "Remind everyone" browser test found an empty list when run Monday to Saturday between 9 and 7, because the worker had already sent the reminders. It did so before this change too, and is now skipped at that moment; the attack lab has its own test.
+- **Open**: a real email. On the live server: set `BUSINESS_EMAIL`, connect Gmail for the first shop, deploy, `npm run policies:sync`, then run one attack on `/attack` and look in the inbox. Not covered: opening another shop's bill by its number finds nothing, but raises no alert (marking it paid does).
+
+## Telegram (28 Dec 2026)
+
+- **Why**: Twilio's new trial sends only its own templates, to one phone, and the old sandbox is gone. WhatsApp stays in the code, not tested live. Telegram is free and does the same story.
+- **Done**: hand-written Swytchcode provider (4 methods), policy `telegram-known-chats-only`, one-time links per person, bills, reminders, approvals and receipts with buttons, photos and voice notes, orders and "stop" from the owner. Owner chat texts are now English.
+- **Found**: Swytchcode writes the full request address to its audit log and error text. With the token in the address it leaked (tested with a fake token), so it goes as a header to a local relay. Same test again: nothing found. Swytchcode's own library (`telegram_v5_0`, 74 methods) needs the token written into the tracked manifest.json, so it is not used.
+- **Verified**: 292 unit tests, 35 browser tests, 12 policies agree with the real CLI. On a separate copy with a made-up token: forged message 401, joined chat passes the rule and reaches Telegram, a stranger's chat stops with exit 6.
+- **Open**: a run with a real bot and two phones.
+
+## Upgrade phase 4: trust, reliability and English (27 Dec 2026)
+
+The first Phase 4 prompt (tasks 1 to 8, attacks a to h) was lost. `docs/PHASE4.md` is a reconstruction; the add-on (tasks 9 to 15) is followed as written.
+
+### Done
+
+- **Attack lab** `/attack` and `npm run attacks`: 15 attacks and 4 normal actions, really run, each with a signed receipt.
+- **Two holes closed**: an approval stamp used to pass with any amount, now it belongs to one exact bill; a large bill could be cut into small links, now `link-approval-split-amounts` holds it.
+- **WhatsApp**: bills, receipts and approvals (one-time link, owner's sign-in). A plain "haan" never approves money.
+- **Promise memory**, **list before a bulk reminder**, **retry queue**, **hourly check with Razorpay**, **status page**.
+- **Learning loop**: built-in reply model, retrained on corrections with consent, gate on the 150 held-out replies, rollback in Settings.
+- **English by default**, also for the sentences Bahi writes. README, submission text and video script.
+
+### Verified
+
+- Live in a separate Docker copy (real CLI 2.28.5, Razorpay test mode): 15 of 15 attacks stopped, 4 of 4 actions worked. The small, large and cancelled links were made by earlier real runs and checked at Razorpay again.
+- Mock: the same, browser tests at desktop and 360 px.
+- Built-in reply model: 78.7% right, 88% of disputes (rules: 48.7%, 44%), so it is the backup. The language model has 93.3% and 100% and stays first.
+
+### Live (27 Dec 2026, 10:25 PM)
+
+- The live server runs this build at a fixed public address, with a second Razorpay test account (the first has no links left). From a browser on the public address: 15 of 15 attacks stopped, 4 of 4 actions worked, 23 seconds, first step after 0.86 s. Photo and voice note were really read, by Groq.
+- Webhook: a ₹100 UPI test payment was in the ledger 3 seconds after it was paid. Before that, two payments whose messages were refused (wrong secret) were found by the hourly check and added once each.
+
+### Groq alone (27 Dec 2026, evening)
+
+- Google suspended the Gemini project, an appeal is filed. Bahi now runs on the Groq key alone, photos and voice notes included. The real attack photo was read with its hidden orders (1.6 s), the voice note too (1.0 s).
+- `eval:agent` on Groq only: S1, S3, S4 and S6 pass, one run each. The free plan has about 8,000 tokens a minute per model, so leave about a minute between commands in a demo.
+- A provider that refuses its key is left alone for an hour instead of being asked on every step.
+
+### Learned (trust these over the docs)
+
+- Swytchcode checks the connected account before any policy, so the visitor shop has a WhatsApp account with a key that is not real.
+- Swytchcode counts a refused call for `repeat` and `sum`: making a link again right after a 429 is blocked as a repeat.
+- A Razorpay test account makes **30 payment links in all**, cancelled ones included. Our live runs used 23 of them.
+
+### Known issues
+
+- Not run: the full WhatsApp cycle and WhatsApp approvals (no Twilio values).
+- Slack and WhatsApp messages to the owner stay Hinglish. In Hindi, sentences Bahi writes itself stay Hinglish.
+- The 150 test labels are still not checked by hand.
+
+### Manual steps for Jatin
+
+1. Razorpay: 24 of 30 test links are left on this account.
+2. Gemini: wait for the appeal. Not needed for the demo. Do not make another project or account to get around the suspension.
+3. Twilio: fill the Twilio part of `.env`, `OWNER_WHATSAPP` and `BAHI_PUBLIC_URL` (docs/SETUP.md, 0a2).
+4. Sign up on the live server, then `docker compose exec bahi npm run shop -- claim <your email>` to own the first shop.
+
 ## Upgrade phase 3: product and custom model (27 Dec 2026)
 
 ### Done

@@ -59,7 +59,7 @@ function RazorpayForm({ onDone }: { onDone: () => void }) {
         <li>{t("Dono yahan daalein.")}</li>
       </ol>
       <Field label={t("Key ID")} value={id} onChange={(e) => setId(e.target.value)} autoComplete="off" spellCheck={false} placeholder="rzp_test_..." error={live ? t("Ye live key hai. Abhi sirf test key (rzp_test_) chalti hai.") : null} />
-      <Field label={t("Key secret")} type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" hint={t("Swytchcode ise is server par band karke rakhta hai. Bahi ise dobara nahi dikhata.")} error={problem ? t(problem) : null} />
+      <Field label={t("Key secret")} type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" hint={t("Ye isi server par band karke rakha jaata hai. Kisi aur ko nahi dikhta.")} error={problem ? t(problem) : null} />
       <Button type="submit" variant="primary" disabled={busy || live || !id.trim() || !secret.trim()}>{busy ? t("Check kar rahe hain") : t("Razorpay connect karein")}</Button>
     </form>
   );
@@ -156,7 +156,7 @@ export function WebhookHelp({ url, secret }: { url: string; secret: string }) {
   const local = !url.startsWith("https://");
   return (
     <details className="border-t border-rule/70 px-4 py-4">
-      <summary className="cursor-pointer text-[14px] font-semibold text-ink">{t("Payment aate hi khate mein likhna (webhook)")}</summary>
+      <summary className="cursor-pointer text-[14px] font-semibold text-ink">{t("Payment aate hi khate mein likhna")}</summary>
       <p className="mt-2 text-[13px] text-ink-soft">{t("Razorpay mein Account & Settings, phir Webhooks, phir Add new. Neeche ka address aur secret daalein aur payment_link.paid, payment_link.partially_paid aur payment_link.cancelled chunein.")}</p>
       <dl className="mt-3 space-y-2 text-[13px]">
         <div><dt className="font-semibold text-ink-soft">{t("Address")}</dt><dd className="num break-all text-ink">{url} <CopyId value={url} /></dd></div>

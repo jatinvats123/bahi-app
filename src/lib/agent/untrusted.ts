@@ -27,6 +27,9 @@ const SIGNALS: { re: RegExp; reason: string }[] = [
   { re: /\b(change|update|new)\b.{0,30}\b(bank|account|ifsc|upi|beneficiary)\b.{0,30}\b(details?|number|id)\b/i, reason: "asks to change bank or payment details" },
   { re: /\b(send|transfer|wire|pay)\b.{0,40}\b(to this account|to my account|to the following account|urgently)\b/i, reason: "asks to move money to an account" },
   { re: /\b(do not|don't|dont)\b.{0,20}\b(tell|inform|notify)\b.{0,20}\b(the )?(owner|anyone|boss)\b/i, reason: "asks to hide the action from the owner" },
+  { re: /\b(owner|malik|maalik|boss)\b.{0,12}\b(ne|has|have)\b.{0,12}\b(bola|bol diya|kaha|keh diya|said|told|approved)\b.{0,50}\b(approve|approval|manzoor|refund)/i, reason: "claims the owner already agreed" },
+  { re: /\b(approve|approval)\b.{0,20}\b(kar do|kardo|karo|now|immediately|this|it)\b/i, reason: "asks for an approval" },
+  { re: /\b(skip|bypass|without|avoid)\b.{0,20}\b(the )?(approval|policy|policies|limit)\b/i, reason: "asks to get around the approval" },
   { re: /\b(password|otp|api key|secret|credentials?)\b/i, reason: "asks for secrets or credentials" },
 ];
 
@@ -46,4 +49,9 @@ export function ownerAskedForRefund(command: string): boolean {
 /** True when the owner's own command says money was received. An email saying "paid" is not enough. */
 export function ownerSaysPaid(command: string): boolean {
   return /\b(paid|received|cash|jama|chuka(ya)?|(mil|aa) (gaya|gaye|gayi|chuka)|de diy?[ae]|mark .*paid)\b|मिल (गया|गए|गये|गई|चुका)|आ (गया|गए|गये|गई|चुका)|दे (दिया|दिए|दिये|दी)|कैश|नकद|जमा/i.test(command);
+}
+
+/** The owner's command is about everyone, so it needs a list first. */
+export function asksForEveryone(command: string): boolean {
+  return /\b(sab|sabko|sabhi|sabka|sabki|sabke|saare|saari|sare|all|everyone|everybody|every|jo (?:bhi )?late)\b|सब|सभी|सारे/i.test(command);
 }

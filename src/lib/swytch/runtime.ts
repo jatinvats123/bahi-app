@@ -2,14 +2,16 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { getEnv } from "../env";
 import type { RunEventDraft } from "../events";
+import { alertStoppedCall } from "../guardrails/alerts";
 import { isApprovalGate } from "../guardrails/policies";
 import { stopProblem } from "../guardrails/stop";
 import { setConnection } from "../store/connections";
+import { noteCall } from "../store/provider-calls";
 import { currentShop, tenantId } from "../tenant";
 import { INTEGRATION_LABEL } from "../verbs";
 import { ownerMessage, statusFromError, unwrapKernelOutput, type ExecError, type ExecStatus } from "./errors";
 import { loadSwytchProject, paypalEndpointProblem, policiesTargeting, type SwytchProject } from "./project";
-import { toolById } from "./tools";
+import { toolById, TOOLS } from "./tools";
 import { resolveSwytchcodeBinary, runCli, runCliText, type TransportRequest, type TransportResponse } from "./transport";
 
 /**
@@ -70,6 +72,24 @@ interface RuntimeConfig {
   approvalsChannel: string;
 }
 
+/** How long to wait when a provider says it is busy (HTTP 429). */
+const BUSY_WAITS_MS = [800, 2_000, 4_500];
+/**
+ * Swytchcode counts a refused call too, so making a link again right away would be stopped as a repeat
+ * (seen live, 27 Dec 2026). A new link waits in the queue instead (billing/links.ts).
+ */
+const NOT_AT_ONCE: ReadonlySet<string> = new Set([TOOLS.razorpayCreateLink.id]);
+
+/** Razorpay refuses bursts, so its calls start a little apart, whoever asks. */
+const RAZORPAY_GAP_MS = 900;
+let nextRazorpay = 0;
+async function takeTurn(integration: string | undefined): Promise<void> {
+  if (integration !== "razorpay") return;
+  const at = Math.max(Date.now(), nextRazorpay);
+  nextRazorpay = at + RAZORPAY_GAP_MS;
+  if (at > Date.now()) await new Promise((r) => setTimeout(r, at - Date.now()));
+}
+
 class SwytchcodeRuntime {
   constructor(private readonly config: RuntimeConfig) {}
 
@@ -97,7 +117,7 @@ class SwytchcodeRuntime {
       emit({ type: "tool_call", callId, integration, tool, inputSummary: opts.inputSummary ?? "" });
     }
 
-    const fail = (raw: ExecError): ExecResult<T> => {
+    const fail = async (raw: ExecError): Promise<ExecResult<T>> => {
       const ms = elapsed();
       // A block by an approval-gate policy means "waiting for the owner", not "never" (see guardrails/policies.ts).
       const gated: ExecError = raw.kind === "policy_blocked" && isApprovalGate(raw.policyId) ? { ...raw, kind: "approval_required", approvalVia: "bahi" } : raw;
@@ -114,6 +134,7 @@ class SwytchcodeRuntime {
           emit({ type: "tool_result", callId, ok: false, summary: ownerMessage(error, INTEGRATION_LABEL[integration]), ms, retries: 0, ...(error.kind === "not_connected" ? { connect: true } : {}) });
         }
       }
+      if (!opts.dryRun) await alertStoppedCall(tool, error, opts.inputSummary);
       return { ok: false, status: statusFromError(error) as Exclude<ExecStatus, "done">, error, ms, callId };
     };
 
@@ -143,20 +164,34 @@ class SwytchcodeRuntime {
       tenant: currentShop().id,
       tenantLabel: currentShop().name,
     };
+    if (!opts.dryRun) await takeTurn(integration);
     // The last thing before the call leaves: has the owner pressed stop?
     const stopped = opts.dryRun ? null : await stopProblem(def);
     if (stopped) return fail(stopped);
     let res: TransportResponse;
-    try {
-      res = await runCli(req);
-    } catch (e) {
-      res = { ok: false, stderr: "", error: { kind: "unknown", message: e instanceof Error ? e.message : String(e) } };
+    let retries = 0;
+    for (;;) {
+      try {
+        res = await runCli(req);
+      } catch (e) {
+        res = { ok: false, stderr: "", error: { kind: "unknown", message: e instanceof Error ? e.message : String(e) } };
+      }
+      // "Too many requests" means the provider did not take this one, so asking again cannot do it twice.
+      const answer = res.ok ? unwrapKernelOutput(res.data) : null;
+      const wait = answer && !answer.ok && answer.error.httpStatus === 429 && !NOT_AT_ONCE.has(tool) ? BUSY_WAITS_MS[retries] : undefined;
+      if (wait === undefined) break;
+      retries++;
+      await new Promise((r) => setTimeout(r, wait * (1 + Math.random() / 2)));
+      const pressed = opts.dryRun ? null : await stopProblem(def);
+      if (pressed) return fail(pressed);
     }
     if (!res.ok) {
       if (res.error.kind === "not_connected" && integration) await setConnection(integration, "none").catch(() => undefined);
+      if (!opts.dryRun) await noteCall(integration, res.error);
       return fail(res.error);
     }
     const unwrapped = unwrapKernelOutput(res.data);
+    if (!opts.dryRun) await noteCall(integration, unwrapped.ok ? null : unwrapped.error);
     if (!unwrapped.ok) return fail(unwrapped.error);
     tap?.({ tool, input, data: unwrapped.data });
     const invalid = opts.validate?.(unwrapped.data);
@@ -168,7 +203,7 @@ class SwytchcodeRuntime {
       if (guards.length > 0) {
         emit({ type: "policy", callId, decision: "allowed", policyId: guards.map((g) => g.id).join(","), message: "Swytchcode: policy ok" });
       }
-      emit({ type: "tool_result", callId, ok: true, summary: def?.done ?? "Ho gaya", ms, retries: 0 });
+      emit({ type: "tool_result", callId, ok: true, summary: def?.done ?? "Ho gaya", ms, retries });
     }
     return { ok: true, status: "done", data: unwrapped.data as T, ms, callId };
   }

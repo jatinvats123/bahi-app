@@ -63,6 +63,14 @@ export function findPii(text: string): PiiKind[] {
   return out;
 }
 
+/** The same text with those numbers taken out, for the owner's own alerts. */
+export function redactPii(text: string): string {
+  return text
+    .replace(CARD_RE, (m) => (luhnValid(m.replace(/\D/g, "")) ? "[card number]" : m))
+    .replace(AADHAAR_RE, (m) => (isAadhaar(m) ? "[Aadhaar number]" : m))
+    .replace(new RegExp(PAN_RE.source, "gi"), "[PAN]");
+}
+
 const LABEL: Record<PiiKind, string> = { card: "card number", pan: "PAN", aadhaar: "Aadhaar number" };
 
 /** Every string inside a request (nested), joined for scanning. Provider ids and encoded bodies are not text. */

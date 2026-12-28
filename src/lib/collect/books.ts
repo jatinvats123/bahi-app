@@ -36,8 +36,8 @@ export function leftInr(inv: Pick<InvoiceRow, "amountPaise" | "paidPaise" | "cur
 }
 
 /** Phone and email come from the customer list, never from a message. */
-export function contactOf(customer: CustomerRow): { name: string; email: string; phone: string | null } {
-  return { name: customer.contact || customer.name, email: customer.email, phone: customer.phone };
+export function contactOf(customer: CustomerRow): { customerId: string; name: string; email: string; phone: string | null } {
+  return { customerId: customer.id, name: customer.contact || customer.name, email: customer.email, phone: customer.phone };
 }
 
 /** The "Why?" line behind every action: what set it off, which rule applied, what came of it. */

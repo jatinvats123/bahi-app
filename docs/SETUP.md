@@ -26,21 +26,37 @@ Control policy has blocked this file"). Run Bahi in Docker instead (section 0b);
    Razorpay blocks many tunnel services, and with a `trycloudflare.com` address no webhook arrived. With `ZROK_TOKEN` set:
 
    ```powershell
-   docker run -d --name bahi-tunnel --network bahi_default -e ZROK_TOKEN --entrypoint sh openziti/zrok2:2.0.12 -c 'zrok2 enable --headless $ZROK_TOKEN && exec zrok2 share public --headless http://bahi:3000'
-   docker logs bahi-tunnel      # prints the address, and every request that arrives
-   docker rm -f bahi-tunnel     # closes it; the next start gets a new address
+   docker run -d --name bahi-public --restart unless-stopped --user root -e HOME=/zrok -v bahi-zrok:/zrok --network bahi_default -e ZROK_TOKEN --entrypoint sh openziti/zrok2:2.0.12 -c '[ -d /zrok/.zrok2 ] || zrok2 enable --headless $ZROK_TOKEN; exec zrok2 share public --headless -n public:YOURNAME http://bahi:3000'
+   docker exec bahi-public zrok2 create name YOURNAME   # once: keeps https://YOURNAME.shares.zrok.io after a restart
+   docker logs bahi-public                              # prints the address
    ```
+
+   Set `BAHI_PUBLIC_URL` to that address. On the free plan zrok first shows visitors its own page with a "Visit Share" button.
+   A test account makes 30 links in all and every `/live` run uses one, so keep `GUEST_RUNS_PER_DAY` low.
 
 The four calls (create, find, fetch, cancel a link, and refund) are a hand-written Swytchcode provider in
 `.swytchcode/integrations/Razorpay/payment_links`. Razorpay has one address for test and live; the key decides.
 
+## 0a1. Telegram (free, optional)
+
+1. In Telegram open @BotFather, send `/newbot`, choose a name and a username ending in `bot`. Put the token in `.env` as `TELEGRAM_BOT_TOKEN`.
+2. Restart (`docker compose up -d`). The start script gives the token to Swytchcode, and Bahi tells Telegram its address (`BAHI_PUBLIC_URL` must be https).
+3. Settings > Telegram: make a one-time link for yourself and open it on your phone, then one for each customer. A chat without a link gets nothing.
+
+Telegram puts the token in the web address, and Swytchcode writes addresses to its audit log. So Swytchcode sends the token as a
+header, which it hides, to a relay inside Bahi that listens on 127.0.0.1:8788 only (`src/lib/integrations/telegram/relay.ts`).
+
 ## 0a2. WhatsApp (Twilio, optional)
+
+New Twilio trial accounts only send Twilio's own templates and no longer have the WhatsApp sandbox (checked 28 Dec 2026), so this needs an upgraded account.
+
 
 1. Twilio console: copy the Account SID and Auth Token. For testing, open Messaging > Try it out > WhatsApp sandbox and join it from each phone.
 2. Fill `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM` and `OWNER_WHATSAPP`. Docker connects Swytchcode for you; otherwise run `swy auth connect twilio --library whatsapp --tenant owner` (user name = SID, password = token).
 3. "When a message comes in": POST to `<BAHI_PUBLIC_URL>/api/webhooks/twilio`. The address must match `BAHI_PUBLIC_URL` exactly.
 4. Add `"phone": "+91..."` to clients in `data/clients.local.json`, then `npm run policies:sync`.
 5. Outside WhatsApp's 24-hour window an approved template is needed (`TWILIO_REMINDER_TEMPLATE_SID`). Without one, those reminders go by email.
+6. Approvals on WhatsApp: send Bahi any message from your own number once a day, or set `TWILIO_APPROVAL_TEMPLATE_SID`. The link in the message lasts as long as the approval (`APPROVAL_TIMEOUT_SEC`, 300 seconds by default; 1800 suits a phone better).
 
 ## 0b. Docker (always-on server, or Windows with Smart App Control)
 
@@ -105,7 +121,8 @@ pin and the Razorpay test key. Re-run it after `swy get`, `swy sync` or `swy boo
 ## 3. Gmail
 
 Connect it in Settings (or `swy auth connect gmail --tenant owner`), then sign in with the Google account whose inbox Bahi should read (put that address
-in `BUSINESS_EMAIL`) and allow the requested Gmail access.
+in `BUSINESS_EMAIL`) and allow the requested Gmail access. Alerts about stopped attempts, also those on the public `/attack` page, go to this
+address. After changing it run `npm run policies:sync`: the email policy only lets Bahi write to customers and to this address.
 
 Client contact emails can be plus-aliases of that inbox, e.g. `you+sharma@gmail.com`, so reminders land in your
 own mailbox.

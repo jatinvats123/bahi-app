@@ -164,9 +164,9 @@ describe("Notion ledger", () => {
 
 describe("gmail unreadQuery", () => {
   it("reads the whole unread inbox without a cursor", () => {
-    expect(unreadQuery(null)).toBe("is:unread in:inbox -label:Bahi-Processed");
+    expect(unreadQuery(null)).toBe('is:unread in:inbox -label:Bahi-Processed -subject:"Bahi alert"');
   });
   it("after the inbox cursor it reads opened mail too (epoch seconds)", () => {
-    expect(unreadQuery(1_790_000_000)).toBe("in:inbox -label:Bahi-Processed after:1790000000");
+    expect(unreadQuery(1_790_000_000)).toBe('in:inbox -label:Bahi-Processed -subject:"Bahi alert" after:1790000000');
   });
 });

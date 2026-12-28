@@ -4,6 +4,7 @@ import type { LanguageModelV4 } from "@ai-sdk/provider";
 import { generateText, hasToolCall, isStepCount } from "ai";
 import type { Db } from "../db/client";
 import { listClients } from "../store/customers";
+import { withTrigger } from "../guardrails/trigger";
 import { getEnv } from "../env";
 import { niyamFromEnv } from "../gst/niyam";
 import type { RunEvent, RunEventDraft } from "../events";
@@ -90,8 +91,13 @@ function firstSentence(text: string): string {
   return text.split(/(?<=[.!?।])\s+|\n/)[0] ?? text;
 }
 
-/** Runs for the current shop (src/lib/tenant.ts). */
-export async function runAgent(req: RunRequest, opts: RunOptions = {}): Promise<RunResult> {
+/** Runs for the current shop (src/lib/tenant.ts). A call stopped on the way is told to the owner together with this command. */
+export function runAgent(req: RunRequest, opts: RunOptions = {}): Promise<RunResult> {
+  const fromOwner = req.by === "owner";
+  return withTrigger({ source: fromOwner ? "A command from the owner's login" : "A command from a staff login", text: req.text, fromOwner }, () => run(req, opts));
+}
+
+async function run(req: RunRequest, opts: RunOptions): Promise<RunResult> {
   const env = getEnv();
   const shop = currentShop();
   const integrations = opts.integrations ?? getIntegrations();

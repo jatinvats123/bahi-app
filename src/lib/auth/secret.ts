@@ -8,13 +8,16 @@ import { getEnv } from "../env";
  * The app secret signs sessions and encrypts webhook secrets. AUTH_SECRET when set; otherwise one is
  * made once and kept in data/auth-secret (on the volume in Docker). Losing it signs everyone out.
  */
+const KEY = Symbol.for("bahi.mockSecret");
+type WithSecret = typeof globalThis & { [KEY]?: string };
 let cached: string | undefined;
 
 export function appSecret(): string {
   if (cached) return cached;
   const env = getEnv();
   if (env.AUTH_SECRET) return (cached = env.AUTH_SECRET);
-  if (env.SWYTCH_MODE === "mock") return (cached = randomBytes(32).toString("base64url"));
+  // Next loads this module once per route, and they must all sign with the same made-up secret.
+  if (env.SWYTCH_MODE === "mock") return (cached = (globalThis as WithSecret)[KEY] ??= randomBytes(32).toString("base64url"));
   const file = path.join(process.cwd(), "data", "auth-secret");
   try {
     cached = readFileSync(file, "utf8").trim();

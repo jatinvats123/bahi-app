@@ -1,12 +1,15 @@
 import { getEnv } from "../../env";
+import { approvalProblem, EXACT_APPROVAL_ID } from "../../guardrails/bind";
+import { blockedText } from "../live-call";
 import { istDateKey } from "../../format";
 import { preview } from "../slack/parse";
 import { LEDGER_TITLE } from "../notion/parse";
 import { failure, success } from "../result";
-import type { GmailAdapter, LedgerRow, NotionAdapter, PaypalAdapter, RazorpayAdapter, SlackAdapter, WhatsappAdapter } from "../types";
+import type { GmailAdapter, LedgerRow, NotionAdapter, PaypalAdapter, RazorpayAdapter, SlackAdapter, TelegramAdapter, WhatsappAdapter } from "../types";
 import { gmailSendBody } from "../gmail/parse";
 import { invoiceCreateBody, refundBody } from "../paypal/body";
 import { linkCreateBody, linkRefundBody } from "../razorpay/parse";
+import { sendBody as telegramBody } from "../telegram/parse";
 import { messageBody } from "../twilio/parse";
 import { currentShop } from "../../tenant";
 import { mockCall, mockWorld, nextId } from "./world";
@@ -24,13 +27,16 @@ const DAY_MS = 86_400_000;
 export function createRazorpayMock(): RazorpayAdapter {
   const missing = (id: string) => failure<never>({ kind: "not_found", message: `Razorpay: ${id} not found`, httpStatus: 404 });
   return {
-    createLink: (input, ctx) =>
-      mockCall("razorpayCreateLink", ctx, `${input.clientName}, Rs ${input.amountPaise / 100}`, () => {
+    createLink: async (input, ctx) => {
+      const wrong = await approvalProblem(input.approvalStamp, { referenceId: input.referenceId, clientId: input.clientId, amountInr: input.amountPaise / 100 });
+      if (wrong) return failure(await blockedText("razorpayCreateLink", wrong, ctx, EXACT_APPROVAL_ID));
+      return mockCall("razorpayCreateLink", ctx, `${input.clientName}, Rs ${input.amountPaise / 100}`, () => {
         const id = nextId("plink_mock_");
         const link = { id, referenceId: input.referenceId, status: "created", amountPaise: input.amountPaise, paidPaise: 0, currency: input.currency, url: `https://rzp.io/i/${id}`, paymentIds: [] };
         mockWorld().links.set(id, link);
         return success({ ...link });
-      }, { body: linkCreateBody(input) }),
+      }, { body: linkCreateBody(input) });
+    },
     findLink: (referenceId, ctx) => mockCall("razorpayFindLink", ctx, referenceId, () => success([...mockWorld().links.values()].find((l) => l.referenceId === referenceId) ?? null)),
     getLink: (id, ctx) =>
       mockCall("razorpayGetLink", ctx, id, () => {
@@ -51,8 +57,10 @@ export function createRazorpayMock(): RazorpayAdapter {
 
 export function createPaypalMock(): PaypalAdapter {
   return {
-    createInvoice: (input, ctx) =>
-      mockCall("paypalCreateInvoice", ctx, input.clientName, () => {
+    createInvoice: async (input, ctx) => {
+      const wrong = await approvalProblem(input.approvalMemo, { referenceId: input.intentKey ?? "", amountInr: input.amountInr });
+      if (wrong) return failure(await blockedText("paypalCreateInvoice", wrong, ctx, EXACT_APPROVAL_ID));
+      return mockCall("paypalCreateInvoice", ctx, input.clientName, () => {
         const id = nextId("INV2-MOCK-");
         const inv = {
           id,
@@ -70,7 +78,8 @@ export function createPaypalMock(): PaypalAdapter {
         };
         mockWorld().invoices.set(id, inv);
         return success(inv);
-      }, { body: invoiceCreateBody(input, { cfg: currency(), businessName: currentShop().name, merchantEmail: getEnv().PAYPAL_MERCHANT_EMAIL }) }),
+      }, { body: invoiceCreateBody(input, { cfg: currency(), businessName: currentShop().name, merchantEmail: getEnv().PAYPAL_MERCHANT_EMAIL }) });
+    },
     sendInvoice: (invoiceId, _opts, ctx) =>
       mockCall("paypalSendInvoice", ctx, invoiceId, () => {
         const inv = mockWorld().invoices.get(invoiceId);
@@ -201,6 +210,18 @@ export function createWhatsappMock(): WhatsappAdapter {
         mockWorld().whatsapp.push({ id, to: input.to, text: input.text ?? `[template] ${Object.values(input.template?.variables ?? {}).join(", ")}` });
         return success({ id });
       }, { body: messageBody(input, "+14155238886") }),
+  };
+}
+
+export function createTelegramMock(): TelegramAdapter {
+  return {
+    send: (input, ctx) =>
+      mockCall("telegramSend", ctx, input.chatId, () => {
+        const id = `${input.chatId}:${nextId("")}`;
+        mockWorld().telegram.push({ id, to: input.chatId, text: input.text, button: input.button });
+        return success({ id });
+      }, { body: telegramBody(input) }),
+    bot: (ctx) => mockCall("telegramGetBot", ctx, "", () => success({ username: "bahi_sample_bot" })),
   };
 }
 

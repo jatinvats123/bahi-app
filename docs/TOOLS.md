@@ -56,6 +56,15 @@ and query parameters; header inputs such as `Notion-Version` (default `2025-09-0
 | --- | --- | --- | --- | --- |
 | Send a WhatsApp message (text or approved template) (writes) | `twilio.message.create` | `POST /2010-04-01/Accounts/{AccountSid}/Messages.json` | `AccountSid` (path); body (required: From, To) |  |
 
+## telegram
+
+| Capability | Canonical id | Endpoint | Required inputs | Notes |
+| --- | --- | --- | --- | --- |
+| Send a Telegram message to a chat that joined (writes) | `telegram.message.send` | `POST /sendMessage` | body (required: chat_id, text) |  |
+| Tell Telegram where to deliver messages (writes) | `telegram.webhook.set` | `POST /setWebhook` | body (required: secret_token, url) |  |
+| Look up a photo or voice note | `telegram.file.get` | `GET /getFile` | `file_id` (query) |  |
+| Read the bot's name (health check, links) | `telegram.bot.get` | `GET /getMe` | none |  |
+
 ## Notion
 
 | Capability | Canonical id | Endpoint | Required inputs | Notes |

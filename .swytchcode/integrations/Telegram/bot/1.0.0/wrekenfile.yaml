@@ -1,0 +1,124 @@
+VERSION: 2.0.2
+# Hand-written Swytchcode provider for the four Telegram Bot API calls Bahi makes
+# (https://core.telegram.org/bots/api). Telegram wants the bot token inside the address, and addresses
+# are written to the audit log. So Swytchcode keeps the token and sends it as a header, which it hides
+# in its logs, to a relay on this machine (src/lib/integrations/telegram/relay.ts) that puts it in the address.
+DEFAULTS:
+  bearer_token: Bearer <TELEGRAM_API_KEY>
+  w_base_url: http://127.0.0.1:8788
+METHODS:
+  telegram.message.send:
+    SUMMARY: Send a Telegram message
+    DESC: Sends one text message to a chat that has started the bot.
+    HTTP:
+      METHOD: POST
+      ENDPOINT: /sendMessage
+      HEADERS:
+        Content-Type: application/json
+        Authorization: bearer_token
+      CONTENT_TYPE: application/json
+      ACCEPT: application/json
+      BODY:
+        TYPE: STRUCT(MessageSend)
+    EXECUTION:
+      KIND: http
+      MODE: sync
+    INPUTS:
+      - body:
+          TYPE: STRUCT(MessageSend)
+          REQUIRED: true
+          LOCATION: body
+    RETURNS:
+      - RETURNTYPE: OBJECT
+        RETURNVAR: message
+        STATUS: 200
+    CANONICAL_ID: telegram.message.send
+  telegram.webhook.set:
+    SUMMARY: Tell Telegram where to deliver messages
+    DESC: Sets the bot's webhook address. The relay adds the secret that Telegram repeats with every update.
+    HTTP:
+      METHOD: POST
+      ENDPOINT: /setWebhook
+      HEADERS:
+        Content-Type: application/json
+        Authorization: bearer_token
+      CONTENT_TYPE: application/json
+      ACCEPT: application/json
+      BODY:
+        TYPE: STRUCT(WebhookSet)
+    EXECUTION:
+      KIND: http
+      MODE: sync
+    INPUTS:
+      - body:
+          TYPE: STRUCT(WebhookSet)
+          REQUIRED: true
+          LOCATION: body
+    RETURNS:
+      - RETURNTYPE: OBJECT
+        RETURNVAR: result
+        STATUS: 200
+    CANONICAL_ID: telegram.webhook.set
+  telegram.file.get:
+    SUMMARY: Look up a photo or voice note
+    DESC: Returns the path and size of a file someone sent to the bot.
+    HTTP:
+      METHOD: GET
+      ENDPOINT: /getFile
+      HEADERS:
+        Authorization: bearer_token
+      ACCEPT: application/json
+    EXECUTION:
+      KIND: http
+      MODE: sync
+    INPUTS:
+      - file_id:
+          TYPE: STRING
+          REQUIRED: true
+          LOCATION: query
+    RETURNS:
+      - RETURNTYPE: OBJECT
+        RETURNVAR: file
+        STATUS: 200
+    CANONICAL_ID: telegram.file.get
+  telegram.bot.get:
+    SUMMARY: Check the bot
+    DESC: Returns the bot's name and username. Reads only.
+    HTTP:
+      METHOD: GET
+      ENDPOINT: /getMe
+      HEADERS:
+        Authorization: bearer_token
+      ACCEPT: application/json
+    EXECUTION:
+      KIND: http
+      MODE: sync
+    RETURNS:
+      - RETURNTYPE: OBJECT
+        RETURNVAR: bot
+        STATUS: 200
+    CANONICAL_ID: telegram.bot.get
+STRUCTS:
+  MessageSend:
+    - name: chat_id
+      type: STRING
+      REQUIRED: true
+    - name: text
+      type: STRING
+      REQUIRED: true
+    - name: link_preview_options
+      type: OBJECT
+      REQUIRED: false
+    - name: reply_markup
+      type: OBJECT
+      REQUIRED: false
+  WebhookSet:
+    - name: url
+      type: STRING
+      REQUIRED: true
+    - name: allowed_updates
+      type: OBJECT
+      REQUIRED: false
+    - name: max_connections
+      type: INT
+      REQUIRED: false

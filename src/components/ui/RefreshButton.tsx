@@ -14,7 +14,7 @@ export function RefreshButton({ label = "Dobara padho" }: { label?: string }) {
   return (
     <Button size="sm" className="mt-4" disabled={pending} onClick={() => start(() => router.refresh())}>
       <ArrowClockwiseIcon size={14} weight="bold" aria-hidden className={pending ? "motion-safe:animate-spin" : ""} />
-      {pending ? t("Padh rahe hain") : label}
+      {pending ? t("Padh rahe hain") : t(label)}
     </Button>
   );
 }

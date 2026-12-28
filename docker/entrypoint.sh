@@ -17,6 +17,14 @@ if [ "${SWYTCH_MODE:-mock}" = "live" ]; then
   if [ -n "${TWILIO_ACCOUNT_SID:-}" ] && [ -n "${TWILIO_AUTH_TOKEN:-}" ]; then
     printf '%s\n%s\n' "$TWILIO_ACCOUNT_SID" "$TWILIO_AUTH_TOKEN" | swy auth connect twilio --library whatsapp --tenant owner
   fi
+  if [ -n "${TELEGRAM_BOT_TOKEN:-}" ]; then
+    printf '%s\n' "$TELEGRAM_BOT_TOKEN" | swy auth connect telegram --library bot --tenant owner
+  fi
+  # The attack lab tries to message a stranger. Swytchcode only checks its rules for a connected account, so the
+  # visitor shop gets one with a key that is not real: even without the rule, nothing could be sent.
+  if [ "${LIVE_GUEST:-0}" = "1" ]; then
+    printf 'AC00000000000000000000000000000000\nnot-a-real-key\n' | swy auth connect twilio --library whatsapp --tenant guest
+  fi
   # Swytchcode stops every call while policies.json is invalid, so do not start with a bad file.
   npm run --silent policies:sync
   npm run --silent shop -- refresh

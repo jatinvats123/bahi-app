@@ -59,6 +59,12 @@ export const TOOLS = {
   // WhatsApp through Twilio (hand-written provider in .swytchcode/integrations/Twilio)
   whatsappSend: t("twilio.message.create", "twilio", "WhatsApp bhej raha hoon", "WhatsApp bheja", { mutating: true, sendStamp: true }),
 
+  // Telegram (hand-written provider in .swytchcode/integrations/Telegram)
+  telegramSend: t("telegram.message.send", "telegram", "Telegram par bhej raha hoon", "Telegram par bheja", { mutating: true, sendStamp: true }),
+  telegramSetWebhook: t("telegram.webhook.set", "telegram", "Telegram jod raha hoon", "Telegram joda", { mutating: true }),
+  telegramGetFile: t("telegram.file.get", "telegram", "Photo ya voice note khol raha hoon", "Photo ya voice note khola"),
+  telegramGetBot: t("telegram.bot.get", "telegram", "Telegram dekh raha hoon", "Telegram dekha"),
+
   // Notion (API 2025-09-03: databases hold data sources; rows are queried per data source)
   notionSearch: t("notion.search.create", "notion", "Notion mein dhoondh raha hoon", "Notion mein dhoondha"),
   notionGetDatabase: t("notion.databas.get", "notion", "Ledger database dekh raha hoon", "Ledger database dekha"),

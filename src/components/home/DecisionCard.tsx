@@ -31,6 +31,7 @@ const BUTTONS: Partial<Record<Decision["kind"], [yes: string, no: string | null]
   dispute: ["Suljh gaya, reminder chalu karo", null],
   angry: ["Baat ho gayi, reminder chalu karo", null],
   failed_job: ["Dobara koshish karo", "Chhod do"],
+  mismatch: ["Dekh liya", null],
 };
 
 interface DraftPayload {
@@ -41,6 +42,7 @@ interface DraftPayload {
   dueOn: string;
   uncertain: string[];
   heard: string | null;
+  warning?: string | null;
 }
 
 /** A photo or voice note as a draft. The button says exactly what will be sent. */
@@ -63,10 +65,11 @@ function DraftForm({ d, clients, busy, send }: { d: DraftPayload; clients: Clien
   );
   return (
     <div className="mt-3">
-      {d.heard ? <p className="mb-2 text-[13px] text-ink-soft">Suna: &quot;{d.heard}&quot;</p> : null}
+      {d.warning ? <p role="alert" className="mb-2 text-[13.5px] font-semibold text-blocked-ink">{t(d.warning)}</p> : null}
+      {d.heard ? <p className="mb-2 text-[13px] text-ink-soft">{t("Suna:")} &quot;{d.heard}&quot;</p> : null}
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">
-          {label("client", "Client")}
+          {label("client", t("Client"))}
           <select className={field} value={v.clientId} onChange={(e) => set("clientId", "client", e.target.value)}>
             <option value="">{d.clientSaid ? t("\"{clientSaid}\" list mein nahi", { clientSaid: d.clientSaid }) : t("Client chunein")}</option>
             {clients.map((c) => (
@@ -75,15 +78,15 @@ function DraftForm({ d, clients, busy, send }: { d: DraftPayload; clients: Clien
           </select>
         </label>
         <label className="block">
-          {label("amount", "Amount (₹)")}
+          {label("amount", t("Amount (₹)"))}
           <input className={`${field} num`} inputMode="numeric" value={v.amount} onChange={(e) => set("amount", "amount", e.target.value.replace(/\D/g, ""))} />
         </label>
         <label className="block">
-          {label("description", "Kaam")}
+          {label("description", t("Kaam"))}
           <input className={field} maxLength={200} value={v.description} onChange={(e) => set("description", "description", e.target.value)} />
         </label>
         <label className="block">
-          {label("due", "Due date")}
+          {label("due", t("Due date"))}
           <input className={`${field} num`} type="date" value={v.dueOn} onChange={(e) => set("dueOn", "due", e.target.value)} />
         </label>
       </div>
@@ -109,7 +112,7 @@ export function LabelForm({ busy, send, initial = "" }: { busy: boolean; send: (
         <select className={field} value={label} onChange={(e) => setLabel(e.target.value)}>
           <option value="">{t("Chunein")}</option>
           {LABELS.map(([id, name]) => (
-            <option key={id} value={id}>{name}</option>
+            <option key={id} value={id}>{t(name)}</option>
           ))}
         </select>
       </label>
@@ -138,9 +141,15 @@ export function DecisionCard({ d, clients, onDone, role }: { role: "owner" | "st
   const [yes, no] = BUTTONS[d.kind] ?? ["Haan", "Nahi"];
   return (
     <li className="border-b border-rule/70 px-4 py-3.5 last:border-b-0" data-decision={d.kind}>
-      <p className="font-serif text-[16.5px] leading-snug text-ink">{d.title}</p>
-      <p className="mt-1 text-[13.5px] text-ink-soft">{d.detail}</p>
-      {role !== "owner" && d.kind !== "unclear_reply" ? null : d.kind === "draft_invoice" ? (
+      <p className="font-serif text-[16.5px] leading-snug text-ink">{t(d.title)}</p>
+      <p className="mt-1 text-[13.5px] text-ink-soft">{t(d.detail)}</p>
+      {role !== "owner" && d.kind !== "unclear_reply" ? null : d.kind === "broken_promises" ? (
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="primary" disabled={busy} onClick={() => void send({ choice: "plan" })}>{t("Hisson ka plan bhejo")}</Button>
+          <Button size="sm" disabled={busy} onClick={() => void send({ choice: "firm" })}>{t("Agla reminder bhejo")}</Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void send({ answer: "no" })}>{t("Pehle jaisa chalne do")}</Button>
+        </div>
+      ) : d.kind === "draft_invoice" ? (
         <DraftForm d={d.payload as DraftPayload} clients={clients} busy={busy} send={(a) => void send(a)} />
       ) : d.kind === "unclear_reply" ? (
         <LabelForm busy={busy} send={(a) => void send(a)} initial={p.guess === "other" ? "" : p.guess} />

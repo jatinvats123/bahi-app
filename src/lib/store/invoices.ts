@@ -6,13 +6,15 @@ import { customers, events, invoices, jobs, payments, type CustomerRow, type Inv
 import { getEnv } from "../env";
 import { istDateKey } from "../format";
 import type { Client, Invoice } from "../ledger";
+import { raiseAlert } from "../guardrails/alerts";
+import { currentTrigger } from "../guardrails/trigger";
 import { FIRST_SHOP, GUEST_SHOP, tenantId } from "../tenant";
 
 /**
  * The ledger. Every read and write of an invoice or payment goes through here, and every query
  * names the current shop (tenantId()), so an id from another shop finds nothing.
- * Money is marked received in exactly two places: applyPayment (a verified webhook) and
- * markPaidByOwner. Nothing else sets paidPaise or the paid statuses.
+ * Money is marked received in exactly two places: applyPayment (a verified webhook, or the same
+ * payment found by the hourly check with Razorpay) and markPaidByOwner. Nothing else sets paidPaise or the paid statuses.
  */
 
 export type Provider = InvoiceRow["provider"];
@@ -151,7 +153,7 @@ export type ApplyResult = "applied" | "duplicate" | "ignored" | "unknown_invoice
  * One verified webhook, in one transaction: remember the event id, add the payment, update the
  * invoice. A repeated event id or payment id changes nothing.
  */
-export async function applyPayment(db: Db, e: PaymentEvent): Promise<{ result: ApplyResult; invoiceId: string | null }> {
+export async function applyPayment(db: Db, e: PaymentEvent, source: "webhook" | "check" = "webhook"): Promise<{ result: ApplyResult; invoiceId: string | null }> {
   const workspace = tenantId();
   // Event ids are unique per Razorpay account, so another shop's account must not be able to use one up.
   const eventId = workspace === FIRST_SHOP || workspace === GUEST_SHOP ? e.eventId : `${workspace}:${e.eventId}`;
@@ -171,7 +173,7 @@ export async function applyPayment(db: Db, e: PaymentEvent): Promise<{ result: A
 
     await tx
       .insert(payments)
-      .values({ id: e.payment.id, invoiceId: inv.id, provider: "razorpay", amountPaise: e.payment.amountPaise, method: e.payment.method, source: "webhook", paidAt: e.payment.paidAt })
+      .values({ id: e.payment.id, invoiceId: inv.id, provider: "razorpay", amountPaise: e.payment.amountPaise, method: e.payment.method, source, paidAt: e.payment.paidAt })
       .onConflictDoNothing();
     const [total] = await tx.select({ paid: sql<string>`coalesce(sum(${payments.amountPaise}), 0)` }).from(payments).where(eq(payments.invoiceId, inv.id));
     // Webhooks can arrive late or out of order, so trust the larger of our sum and the link's own total.
@@ -200,7 +202,7 @@ export async function setDisputed(db: Db, id: string, disputed: boolean): Promis
 
 /** The owner says the money came (cash, bank transfer). Records `amountPaise`, or the rest of the bill, as paid. */
 export async function markPaidByOwner(db: Db, id: string, at: Date = new Date(), amountPaise?: number): Promise<{ changed: boolean } | null> {
-  return db.transaction(async (tx) => {
+  const out = await db.transaction(async (tx) => {
     const [inv] = await tx.select().from(invoices).where(mine(id)).for("update");
     if (!inv) return null;
     const open = inv.amountPaise - inv.paidPaise;
@@ -210,6 +212,11 @@ export async function markPaidByOwner(db: Db, id: string, at: Date = new Date(),
     await settle(tx as unknown as Db, inv, inv.paidPaise + rest, at);
     return { changed: true };
   });
+  // A wrong number is a typing mistake. The number of a bill that exists in another shop is not.
+  if (!out && (await db.select({ id: invoices.id }).from(invoices).where(eq(invoices.id, id))).length) {
+    await raiseAlert({ what: "Mark another shop's bill as paid", rule: "bahi-one-shop-only", by: "bahi", reason: "This bill belongs to another shop, so nothing was changed or shown.", ...(currentTrigger() ? {} : { source: "A signed-in person of this shop", input: id }) });
+  }
+  return out;
 }
 
 export async function recordRefund(db: Db, paymentId: string, amountPaise: number): Promise<void> {

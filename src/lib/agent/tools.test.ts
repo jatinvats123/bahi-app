@@ -64,6 +64,7 @@ describe("tool schemas", () => {
         "mark_email_processed",
         "mark_invoice_paid",
         "notify_team",
+        "preview_bulk_reminders",
         "read_email",
         "refund_payment",
         "send_payment_reminder",
@@ -196,7 +197,9 @@ describe("refund_payment", () => {
 
 describe("send_payment_reminder", () => {
   it("emails the client, records the reminder, and skips a second one the same day", async () => {
-    const { exec, events } = setup("Kaun late hai? Sabko yaad dilao");
+    const everyone = await setup("Kaun late hai? Sabko yaad dilao").exec("send_payment_reminder", { clientId: "cl_verma", invoiceId: "INV-2026-0127", message: "Namaste Neha ji, a gentle reminder." });
+    expect(everyone).toMatchObject({ ok: false, error: "needs_list" });
+    const { exec, events } = setup("Verma ko yaad dilao");
     const r = await exec("send_payment_reminder", { clientId: "cl_verma", invoiceId: "INV-2026-0127", message: "Namaste Neha ji, a gentle reminder." });
     expect(r).toMatchObject({ ok: true, lastReminder: "2026-09-25" });
     expect(mockWorld().sent[0]?.text).toContain("Amount: ₹32,000");

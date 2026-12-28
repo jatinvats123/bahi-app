@@ -45,6 +45,8 @@ export interface PaymentLink {
   currency: string;
   url: string;
   paymentIds: string[];
+  /** Each payment on the link, for the hourly check. paidAt is an ISO time. */
+  payments?: { id: string; amountPaise: number; method: string | null; status: string; paidAt: string | null }[];
 }
 
 export interface RazorpayAdapter {
@@ -178,6 +180,15 @@ export interface WhatsappAdapter {
   send(input: { to: string; text?: string; template?: { sid: string; variables: Record<string, string> } }, ctx?: CallCtx): Promise<Outcome<{ id: string }>>;
 }
 
+// ---------------------------------------------------------------- Telegram
+
+export interface TelegramAdapter {
+  /** `chatId` must have joined through a one-time link. A button needs a public https address. */
+  send(input: { chatId: string; text: string; button?: { text: string; url: string } }, ctx?: CallCtx): Promise<Outcome<{ id: string }>>;
+  /** The bot itself, for links to it and the health check. */
+  bot(ctx?: CallCtx): Promise<Outcome<{ username: string }>>;
+}
+
 // ---------------------------------------------------------------- Slack
 
 export const SlackPostSchema = z.object({ channelId: z.string(), channelName: z.string(), ts: z.string() });
@@ -266,5 +277,6 @@ export interface Integrations {
   gmail: GmailAdapter;
   slack: SlackAdapter;
   whatsapp: WhatsappAdapter;
+  telegram: TelegramAdapter;
   notion: NotionAdapter;
 }

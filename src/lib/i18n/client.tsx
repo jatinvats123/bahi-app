@@ -6,8 +6,8 @@ import { translator, type Dictionary, type Lang, type Translate } from "./core";
 const Ctx = createContext<{ lang: Lang; t: Translate }>({ lang: "hinglish", t: translator({}) });
 
 /** The layout passes only the chosen language's texts to the browser. */
-export function LanguageProvider({ lang, dict, children }: { lang: Lang; dict: Dictionary; children: ReactNode }) {
-  const value = useMemo(() => ({ lang, t: translator(dict) }), [lang, dict]);
+export function LanguageProvider({ lang, dict, said, children }: { lang: Lang; dict: Dictionary; said?: Dictionary; children: ReactNode }) {
+  const value = useMemo(() => ({ lang, t: translator(dict, said) }), [lang, dict, said]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

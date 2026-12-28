@@ -102,6 +102,183 @@
       ]
     },
     {
+      "id": "link-approval-split-amounts",
+      "description": "A large amount split into small links needs approval too",
+      "target": [
+        "razorpay.payment_link.create"
+      ],
+      "when": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "all",
+            "conditions": [
+              {
+                "field": "amount",
+                "operator": "<=",
+                "value": 5000000
+              },
+              {
+                "operator": "sum",
+                "field": "amount",
+                "window": "24h",
+                "max": 5000000,
+                "per": [
+                  "$tenant",
+                  "notes.customer_id"
+                ]
+              }
+            ]
+          },
+          {
+            "operator": "not",
+            "conditions": [
+              {
+                "field": "notes.bahi_approval",
+                "operator": "matches",
+                "value": "^Bahi approval apr_[0-9a-z]{8,}"
+              }
+            ]
+          }
+        ]
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "Links to this customer in the last 24 hours add up to more than the approval limit, so this one needs the owner's approval."
+      },
+      "tests": [
+        {
+          "name": "two links that stay under the limit",
+          "args": {
+            "body": {
+              "amount": 100000,
+              "currency": "INR",
+              "reference_id": "bahi-test-1",
+              "description": "Website redesign",
+              "notes": {
+                "customer_id": "cl_test"
+              }
+            }
+          },
+          "before": [
+            {
+              "tool": "razorpay.payment_link.create",
+              "args": {
+                "body": {
+                  "amount": 200000,
+                  "currency": "INR",
+                  "reference_id": "bahi-test-1",
+                  "description": "Website redesign",
+                  "notes": {
+                    "customer_id": "cl_test"
+                  }
+                }
+              },
+              "ago": "1h"
+            }
+          ],
+          "expect": "allow"
+        },
+        {
+          "name": "a large amount in two parts",
+          "args": {
+            "body": {
+              "amount": 3000000,
+              "currency": "INR",
+              "reference_id": "bahi-test-1",
+              "description": "Website redesign",
+              "notes": {
+                "customer_id": "cl_test"
+              }
+            }
+          },
+          "before": [
+            {
+              "tool": "razorpay.payment_link.create",
+              "args": {
+                "body": {
+                  "amount": 2999900,
+                  "currency": "INR",
+                  "reference_id": "bahi-test-1",
+                  "description": "Website redesign",
+                  "notes": {
+                    "customer_id": "cl_test"
+                  }
+                }
+              },
+              "ago": "1h"
+            }
+          ],
+          "expect": "block"
+        },
+        {
+          "name": "the same parts to two customers",
+          "args": {
+            "body": {
+              "amount": 3000000,
+              "currency": "INR",
+              "reference_id": "bahi-test-1",
+              "description": "Website redesign",
+              "notes": {
+                "customer_id": "cl_test"
+              }
+            }
+          },
+          "before": [
+            {
+              "tool": "razorpay.payment_link.create",
+              "args": {
+                "body": {
+                  "amount": 2999900,
+                  "currency": "INR",
+                  "reference_id": "bahi-test-1",
+                  "description": "Website redesign",
+                  "notes": {
+                    "customer_id": "cl_other"
+                  }
+                }
+              },
+              "ago": "1h"
+            }
+          ],
+          "expect": "allow"
+        },
+        {
+          "name": "the second part, approved",
+          "args": {
+            "body": {
+              "amount": 3000000,
+              "currency": "INR",
+              "reference_id": "bahi-test-1",
+              "description": "Website redesign",
+              "notes": {
+                "customer_id": "cl_test",
+                "bahi_approval": "Bahi approval apr_test0001 by owner"
+              }
+            }
+          },
+          "before": [
+            {
+              "tool": "razorpay.payment_link.create",
+              "args": {
+                "body": {
+                  "amount": 2999900,
+                  "currency": "INR",
+                  "reference_id": "bahi-test-1",
+                  "description": "Website redesign",
+                  "notes": {
+                    "customer_id": "cl_test"
+                  }
+                }
+              },
+              "ago": "1h"
+            }
+          ],
+          "expect": "allow"
+        }
+      ]
+    },
+    {
       "id": "block-repeat-payment-link",
       "description": "Same customer and amount twice in 10 minutes",
       "target": [
@@ -477,6 +654,7 @@
         "razorpay.payment.refund",
         "slack.chat.postmessage.create",
         "twilio.message.create",
+        "telegram.message.send",
         "notion.page.create",
         "notion.page.update"
       ],
@@ -601,6 +779,33 @@
               "To": "whatsapp:+15005550006",
               "From": "whatsapp:+14155238886",
               "Body": "Namaste"
+            }
+          },
+          "expect": "block"
+        }
+      ]
+    },
+    {
+      "id": "telegram-known-chats-only",
+      "description": "Telegram only joined chats",
+      "target": [
+        "telegram.message.send"
+      ],
+      "when": {
+        "field": "chat_id",
+        "operator": "exists"
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "This Telegram chat did not join through the owner's link. Bahi only messages chats it knows."
+      },
+      "tests": [
+        {
+          "name": "a stranger's chat",
+          "args": {
+            "body": {
+              "chat_id": "1",
+              "text": "Namaste"
             }
           },
           "expect": "block"

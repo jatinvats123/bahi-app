@@ -22,6 +22,9 @@
     "Slack.slack": {
       "version": "1.7.0"
     },
+    "Telegram.bot": {
+      "version": "1.0.0"
+    },
     "Twilio.whatsapp": {
       "version": "1.0.0"
     }
@@ -6073,6 +6076,134 @@
         "status": 200
       },
       "summary": "Lists all channels in a Slack team.",
+      "type": "method"
+    },
+    "telegram.bot.get": {
+      "desc": "Returns the bot's name and username. Reads only.",
+      "inputs": null,
+      "integration": "Telegram.bot@1.0.0",
+      "method_hash": "f8df9e22ba0e50c5ef8967a68629c857fbd40296e9481049faf748ed5a0a6c1a",
+      "output": {
+        "schema": {
+          "type": "object"
+        },
+        "status": 200
+      },
+      "summary": "Check the bot",
+      "type": "method"
+    },
+    "telegram.file.get": {
+      "desc": "Returns the path and size of a file someone sent to the bot.",
+      "inputs": [
+        {
+          "file_id": {
+            "LOCATION": "query",
+            "REQUIRED": true,
+            "TYPE": "STRING"
+          }
+        }
+      ],
+      "integration": "Telegram.bot@1.0.0",
+      "method_hash": "0a74abd0e5e051dd674508d246bbcbc203203896fa40c26942b2fe2f788c8e57",
+      "output": {
+        "schema": {
+          "type": "object"
+        },
+        "status": 200
+      },
+      "summary": "Look up a photo or voice note",
+      "type": "method"
+    },
+    "telegram.message.send": {
+      "desc": "Sends one text message to a chat that has started the bot.",
+      "inputs": [
+        {
+          "body": {
+            "LOCATION": "body",
+            "REQUIRED": true,
+            "TYPE": "OBJECT",
+            "schema": {
+              "properties": {
+                "chat_id": {
+                  "required": true,
+                  "type": "string"
+                },
+                "link_preview_options": {
+                  "required": false,
+                  "type": "object"
+                },
+                "reply_markup": {
+                  "required": false,
+                  "type": "object"
+                },
+                "text": {
+                  "required": true,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "chat_id",
+                "text"
+              ]
+            }
+          }
+        }
+      ],
+      "integration": "Telegram.bot@1.0.0",
+      "method_hash": "13abf271d707b2c298b93ee662f49f417877066c86df20bd7efce591a4a1ec5c",
+      "output": {
+        "schema": {
+          "type": "object"
+        },
+        "status": 200
+      },
+      "summary": "Send a Telegram message",
+      "type": "method"
+    },
+    "telegram.webhook.set": {
+      "desc": "Sets the bot's webhook address and the secret Telegram repeats in a header with every update.",
+      "inputs": [
+        {
+          "body": {
+            "LOCATION": "body",
+            "REQUIRED": true,
+            "TYPE": "OBJECT",
+            "schema": {
+              "properties": {
+                "allowed_updates": {
+                  "required": false,
+                  "type": "object"
+                },
+                "max_connections": {
+                  "required": false,
+                  "type": "integer"
+                },
+                "secret_token": {
+                  "required": true,
+                  "type": "string"
+                },
+                "url": {
+                  "required": true,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "url",
+                "secret_token"
+              ]
+            }
+          }
+        }
+      ],
+      "integration": "Telegram.bot@1.0.0",
+      "method_hash": "11d841e6f1f0c8de45c24ad0f30b981313f5511c5416a256d0d4b92ec00007f9",
+      "output": {
+        "schema": {
+          "type": "object"
+        },
+        "status": 200
+      },
+      "summary": "Tell Telegram where to deliver messages",
       "type": "method"
     },
     "twilio.message.create": {

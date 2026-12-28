@@ -11,9 +11,12 @@ export const PROCESSED_LABEL = "Bahi/Processed";
  * Without a cursor: unread inbox mail only, so Bahi never trawls the owner's history.
  * With a cursor: every inbox mail after it, read or not, so the owner opening a mail on
  * their phone does not hide it from Bahi.
+ * Never Bahi's own alerts to the owner (guardrails/alert-mail.ts): they land in this same inbox and quote
+ * the attacker, so reading them would raise the next alert. A stranger who copies the subject is only not read.
  */
+export const ALERT_SUBJECT = "Bahi alert";
 export function unreadQuery(afterEpochSec: number | null): string {
-  const notDone = `in:inbox -label:${PROCESSED_LABEL.replace("/", "-")}`;
+  const notDone = `in:inbox -label:${PROCESSED_LABEL.replace("/", "-")} -subject:"${ALERT_SUBJECT}"`;
   return afterEpochSec === null ? `is:unread ${notDone}` : `${notDone} after:${afterEpochSec}`;
 }
 const BODY_LIMIT = 6000;

@@ -112,16 +112,14 @@ export function ApprovalCard({
 
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
         {data.policyId ? (
-          <Chip tone="approval" mono icon={<ShieldCheckIcon size={13} weight="duotone" aria-hidden />}>
-            {data.policyId}
+          <Chip tone="approval" icon={<ShieldCheckIcon size={13} weight="duotone" aria-hidden />}>
+            {data.policyId === "link-approval-split-amounts" ? t("24 ghante ka jod seema se upar") : t("Seema se upar")}
           </Chip>
         ) : null}
         {data.channel.startsWith("#") ? <Chip mono>{t("Slack")} {data.channel}</Chip> : null}
         {countdown ? <Chip tone="pending" mono>{t("{time} baaki", { time: countdown })}</Chip> : null}
         {!pending && data.by ? <Chip>{data.by}</Chip> : null}
       </div>
-
-      {data.explain && !compact ? <p className="mt-2.5 text-[12.5px] leading-relaxed text-ink-soft">{data.explain}</p> : null}
 
       {pending ? (
         readOnly ? (

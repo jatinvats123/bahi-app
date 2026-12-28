@@ -1,11 +1,12 @@
 # Swytchcode policies for an Indian small business
 
-Ten version-2 guard policies for an AI agent that bills with Razorpay payment links or PayPal and writes to customers by Gmail,
+Eleven version-2 guard policies for an AI agent that bills with Razorpay payment links or PayPal and writes to customers by Gmail,
 WhatsApp (Twilio) and Slack. Swytchcode checks them before every call, so the agent cannot get around them.
 
 | Policy | What it does | Default |
 | --- | --- | --- |
 | `link-approval-over-threshold` | Holds a large Razorpay link until a person approves | above ₹50,000 |
+| `link-approval-split-amounts` | Holds a link when links to one customer add up past the same limit | 24 hours |
 | `block-repeat-payment-link` | Stops the same customer and amount twice | within 10 minutes |
 | `block-refund-over-limit` | Stops a large refund | above ₹10,000 |
 | `block-refund-daily-cap` | Stops refunds that add up, for each tenant | ₹25,000 in 24 hours |

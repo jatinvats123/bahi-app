@@ -87,6 +87,10 @@ export const EnvSchema = z
     LIVE_GUEST: z.preprocess(blankToUndefined, z.enum(["1", "0"], { error: 'must be "1" or "0"' }).default("0")).transform((v) => v === "1"),
     GUEST_RUNS_PER_IP: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(100).default(5)),
     GUEST_RUNS_PER_DAY: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(10_000).default(100)),
+    /** /attack: runs one visitor and everyone together may start in 24 hours, and how often a real model may read the photo or voice note. */
+    ATTACK_RUNS_PER_IP: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(1_000).default(80)),
+    ATTACK_RUNS_PER_DAY: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(20_000).default(1_500)),
+    ATTACK_MODEL_READS_PER_DAY: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(500).default(6)),
     /** Signs sessions and encrypts webhook secrets. Blank = made once and kept in data/auth-secret. */
     AUTH_SECRET: z.preprocess(blankToUndefined, z.string().min(32, "must be 32 characters or more").optional()),
 
@@ -97,8 +101,16 @@ export const EnvSchema = z
     TWILIO_WHATSAPP_FROM: phone,
     /** Approved template used outside WhatsApp's 24-hour window: {{1}} name, {{2}} amount, {{3}} invoice, {{4}} link. */
     TWILIO_REMINDER_TEMPLATE_SID: z.preprocess(blankToUndefined, z.string().regex(/^HX[0-9a-f]{32}$/i, "must start with HX").optional()),
+    /** Optional templates for the same moment: the bill itself, and an approval ({{1}} client, {{2}} amount, {{3}} reason, {{4}} link). */
+    TWILIO_INVOICE_TEMPLATE_SID: z.preprocess(blankToUndefined, z.string().regex(/^HX[0-9a-f]{32}$/i, "must start with HX").optional()),
+    TWILIO_APPROVAL_TEMPLATE_SID: z.preprocess(blankToUndefined, z.string().regex(/^HX[0-9a-f]{32}$/i, "must start with HX").optional()),
+    /** Optional: thanks for a payment ({{1}} name, {{2}} amount, {{3}} invoice, {{4}} receipt link). */
+    TWILIO_RECEIPT_TEMPLATE_SID: z.preprocess(blankToUndefined, z.string().regex(/^HX[0-9a-f]{32}$/i, "must start with HX").optional()),
     /** The owner's own WhatsApp number. Only this number may give Bahi orders there. */
     OWNER_WHATSAPP: phone,
+
+    /** Telegram bot (from @BotFather). Sending uses `swy auth connect telegram`; the token here checks webhooks and opens photos. */
+    TELEGRAM_BOT_TOKEN: z.preprocess(blankToUndefined, z.string().trim().regex(/^\d{5,15}:[\w-]{30,60}$/, "must look like 123456789:AA... from @BotFather").optional()),
 
     /** Our own reply model (docs in ml/README.md). Blank, down or unsure = the usual model. */
     REPLY_MODEL_URL: z.preprocess(blankToUndefined, z.url({ error: "must be a URL like http://localhost:8080/v1" }).optional()),
@@ -179,6 +191,7 @@ function lockForPublicDemo(env: Env): Env {
     TWILIO_ACCOUNT_SID: undefined,
     TWILIO_AUTH_TOKEN: undefined,
     OWNER_WHATSAPP: undefined,
+    TELEGRAM_BOT_TOKEN: undefined,
     PAYPAL_MERCHANT_EMAIL: undefined,
   };
 }

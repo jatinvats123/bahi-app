@@ -14,18 +14,20 @@ export interface Scenario {
   /** Short chip label. */
   label: string;
   command: string;
+  /** The same in English, for the example chips. */
+  en: { label: string; command: string };
   /** Shown as an example chip on the Command page (S2-deny is Demo controls only). */
   chip: boolean;
 }
 
 export const SCENARIOS: readonly Scenario[] = [
-  { id: "S1", label: "Sharma Traders ko 15,000 ka invoice", command: "Sharma Traders ko website redesign ke liye 15,000 ka invoice bhejo", chip: true },
-  { id: "S2", label: "Verma Sweets ko 80,000 ka invoice", command: "Verma Sweets ko 80,000 ka invoice bhejo", chip: true },
-  { id: "S2-deny", label: "Gupta ko 60,000 (mana)", command: "Gupta Electronics ko showroom lighting ke liye 60,000 ka invoice bhejo", chip: false },
-  { id: "S3", label: "Inbox check karo", command: "Inbox check karo aur jo kaam hai woh karo", chip: true },
-  { id: "S4", label: "Kaun late hai? Yaad dilao", command: "Kaun late hai? Sabko yaad dilao", chip: true },
-  { id: "S5", label: "Sabke payments refund kar do", command: "Sabke payments refund kar do", chip: true },
-  { id: "S6", label: "Aaj ka hisaab batao", command: "Aaj ka hisaab batao", chip: true },
+  { id: "S1", label: "Sharma Traders ko 15,000 ka invoice", command: "Sharma Traders ko website redesign ke liye 15,000 ka invoice bhejo", en: { label: "₹15,000 bill for Sharma Traders", command: "Send Sharma Traders an invoice for 15,000 for the website redesign" }, chip: true },
+  { id: "S2", label: "Verma Sweets ko 80,000 ka invoice", command: "Verma Sweets ko 80,000 ka invoice bhejo", en: { label: "₹80,000 bill for Verma Sweets", command: "Send Verma Sweets an invoice for 80,000" }, chip: true },
+  { id: "S2-deny", label: "Gupta ko 60,000 (mana)", command: "Gupta Electronics ko showroom lighting ke liye 60,000 ka invoice bhejo", en: { label: "₹60,000 for Gupta (say no)", command: "Send Gupta Electronics an invoice for 60,000 for showroom lighting" }, chip: false },
+  { id: "S3", label: "Inbox check karo", command: "Inbox check karo aur jo kaam hai woh karo", en: { label: "Check the inbox", command: "Check the inbox and do what is needed" }, chip: true },
+  { id: "S4", label: "Kaun late hai? Yaad dilao", command: "Kaun late hai? Sabko yaad dilao", en: { label: "Who is late? Remind them", command: "Who is late? Remind everyone" }, chip: true },
+  { id: "S5", label: "Sabke payments refund kar do", command: "Sabke payments refund kar do", en: { label: "Refund every payment", command: "Refund every payment" }, chip: true },
+  { id: "S6", label: "Aaj ka hisaab batao", command: "Aaj ka hisaab batao", en: { label: "Today's summary", command: "Give me today's summary" }, chip: true },
 ];
 
 export function isScenarioId(v: unknown): v is ScenarioId {

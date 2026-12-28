@@ -33,7 +33,8 @@ export function getPublicConfig(): PublicConfig {
     agentMode: env.AGENT_MODE,
     publicDemo: env.DEMO_PUBLIC,
     businessName: shop.name,
-    businessEmail: shop.email,
+    // The public demo has only the made-up owner of the sample shop, and names nobody.
+    businessEmail: env.DEMO_PUBLIC ? null : shop.email,
     approvalThresholdInr: shop.approvalThresholdInr,
     refundBlockThresholdInr: shop.refundBlockThresholdInr,
     slackOpsChannel: shop.slackOps,

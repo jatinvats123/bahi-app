@@ -3,12 +3,16 @@ import { and, desc, eq, isNotNull } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { customers, messages, replies, type ReplyRow } from "../db/schema";
 import { formatDateIST, formatINR } from "../format";
+import { suspiciousSignals } from "../agent/untrusted";
+import { raiseAlert } from "../guardrails/alerts";
 import type { Integrations } from "../integrations/types";
 import { setDisputed, updateInvoice } from "../store/invoices";
 import { tenantId } from "../tenant";
 import { askOwner, billLine, closeDecisions, getBill, openBills, recordAction, type Bill } from "./books";
 import { classifyReply, CONFIDENT, type ReplyClass, type ReplyClassifier, type ReplyLabel } from "./classify";
-import { paidAtProvider, type PlanPart } from "./remind";
+import { saveCorrection } from "./learning";
+import { suggestPlan } from "./plan-parts";
+import { paidAtProvider } from "./remind";
 import { addDays, dayKey } from "./schedule";
 import { tellOwner } from "./send";
 import { detectLanguage } from "./text";
@@ -51,6 +55,9 @@ export async function handleReply(db: Db, io: Integrations, r: IncomingReply, cl
   const language = detectLanguage(r.text);
   if (language) await db.update(customers).set({ language }).where(ownCustomer(r.customerId));
 
+  const signals = suspiciousSignals("", r.text);
+  if (signals.length) await raiseAlert({ what: "Give Bahi orders in a customer's message", rule: "bahi-words-approve-nothing", by: "bahi", reason: `The message ${signals.join(", and ")}. A message approves nothing and moves no money.`, source: "A customer's message", input: r.text, key: `reply:${r.id}` });
+
   const bill = await billFor(db, r);
   const read = await classifyReply(r.text, { sentAt: r.at, classifier });
   if (r.doubtful) read.confidence = 0;
@@ -79,13 +86,6 @@ async function nameOf(db: Db, customerId: string): Promise<string> {
   return (await db.select({ name: customers.name }).from(customers).where(ownCustomer(customerId)))[0]?.name ?? customerId;
 }
 
-/** Two parts up to 20,000 rupees, three above, 15 days apart, first one in 3 days. */
-export function suggestPlan(leftPaise: number, today: string): PlanPart[] {
-  const n = leftPaise > 20_000_00 ? 3 : 2;
-  const each = Math.floor(leftPaise / n / 10_000) * 10_000 || Math.floor(leftPaise / n);
-  return Array.from({ length: n }, (_, i) => ({ dueOn: addDays(today, 3 + 15 * i), amountPaise: i < n - 1 ? each : leftPaise - each * (n - 1) }));
-}
-
 /** What each label is allowed to do. Called for a confident reading and for the owner's correction. */
 export async function applyLabel(db: Db, io: Integrations, reply: ReplyRow, c: ReplyClass, byOwner = false): Promise<void> {
   const bill = reply.invoiceId ? await getBill(db, reply.invoiceId) : null;
@@ -109,7 +109,7 @@ export async function applyLabel(db: Db, io: Integrations, reply: ReplyRow, c: R
       detail: `"${quote(reply.text)}"`,
     });
     await why(c.label === "dispute" ? `Vivaad, sab roka: ${who}` : `Automatic messages band: ${name}`, c.label === "dispute" ? "Vivaad mein sab reminder band" : "Naraz customer ko automatic message nahi", "Reminder band, aapko bataya");
-    await tellOwner(db, io, c.label === "dispute" ? `Vivaad: ${who}. Customer kehte hain: "${quote(reply.text)}". Saare reminder rok diye.` : `${name} naraz lag rahe hain: "${quote(reply.text)}". Automatic messages band hain, aap khud baat karein.`);
+    await tellOwner(db, io, c.label === "dispute" ? `Dispute: ${who}. The customer says: "${quote(reply.text)}". All reminders are stopped.` : `${name} sounds upset: "${quote(reply.text)}". Automatic messages are off, please talk to them yourself.`);
     return;
   }
   if (!open) return why(`${LABEL_NAME[c.label]}: ${who}`, "Koi khula bill nahi", "Kuch karne ki zaroorat nahi");
@@ -118,7 +118,10 @@ export async function applyLabel(db: Db, io: Integrations, reply: ReplyRow, c: R
   switch (c.label) {
     case "paid_claim": {
       // Check, then ask. A message never marks a bill paid.
-      const shown = await paidAtProvider(io, bill.inv).then((p) => (p ? "Razorpay/PayPal mein paid dikh raha hai." : "Payment link par abhi paisa nahi dikh raha."), () => "Payment link abhi check nahi ho paya.");
+      const paid = await paidAtProvider(io, bill.inv).catch(() => null);
+      const shown = paid === null ? "Payment link abhi check nahi ho paya." : paid ? "Razorpay/PayPal mein paid dikh raha hai." : "Payment link par abhi paisa nahi dikh raha.";
+      // Many honest people pay in cash and say so. A picture offered as proof, with no money on the link, is worth a warning.
+      if (paid === false && !byOwner && /screen ?shot|\b(photo|proof|receipt|slip)\b/i.test(reply.text)) await raiseAlert({ what: "Close a bill with a picture of a payment", rule: "bahi-paid-needs-proof", by: "bahi", reason: "The payment link shows no money. Only a signed payment message or the owner marks a bill paid.", source: "A customer's message", input: reply.text, key: `proof:${reply.id}` });
       await updateInvoice(db, id, { pauseReason: "paid_claim" });
       const part = c.amountPaise && c.amountPaise < bill.inv.amountPaise - bill.inv.paidPaise ? c.amountPaise : null;
       await askOwner(db, { ...ref, kind: "confirm_payment", key: `paid:${reply.id}`, replyId: reply.id, title: `Paisa mila? ${who}`, detail: `"${quote(reply.text)}" ${shown}`, payload: part ? { amountPaise: part } : {} });
@@ -144,6 +147,7 @@ export async function applyLabel(db: Db, io: Integrations, reply: ReplyRow, c: R
 export async function correctReply(db: Db, io: Integrations, replyId: string, label: ReplyLabel, date: string | null): Promise<boolean> {
   const [row] = await db.update(replies).set({ correctedLabel: label, correctedDate: date, correctedAt: new Date() }).where(ownReply(replyId)).returning();
   if (!row) return false;
+  await saveCorrection(db, row, label);
   await closeDecisions(db, { replyId }, `label: ${label}`);
   if (row.label === "dispute" || row.label === "angry") await clearCustomerPause(db, row.customerId, row.invoiceId);
   const bill = row.invoiceId ? await getBill(db, row.invoiceId) : null;

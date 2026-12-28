@@ -19,7 +19,7 @@ const SAID: Record<string, string> = {
 };
 
 /** Sign in, or make an account. With an invite link the new person joins that shop as staff. */
-export function SignInForm({ invite, sample }: { invite: string | null; sample: boolean }) {
+export function SignInForm({ invite, sample, goTo = "/" }: { invite: string | null; sample: boolean; goTo?: string }) {
   const t = useT();
   const router = useRouter();
   const [mode, setMode] = useState<"in" | "up">(invite ? "up" : "in");
@@ -35,7 +35,7 @@ export function SignInForm({ invite, sample }: { invite: string | null; sample: 
       const joined = await post("/api/join", { invite });
       if (!joined.ok) return void setProblem(joined.message);
     }
-    router.replace("/");
+    router.replace(goTo);
     router.refresh();
   }
 

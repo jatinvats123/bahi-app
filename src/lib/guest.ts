@@ -64,17 +64,20 @@ export function guestIp(request: Request): string {
 
 export type Quota = { ok: true } | { ok: false; reason: "ip" | "day" };
 
-/** Count one run against the visitor's address and the whole day. Addresses are stored only as a keyed hash. */
-export async function takeGuestRun(db: Db, ip: string, action: GuestAction): Promise<Quota> {
+/** Count one run against the visitor's address and the whole day. Addresses are stored only as a keyed hash. The attack lab has its own, larger allowance. */
+export async function takeGuestRun(db: Db, ip: string, action: string, type: "guest.run" | "attack.run" = "guest.run"): Promise<Quota> {
   const env = getEnv();
+  const [perIp, perDay] = type === "guest.run" ? [env.GUEST_RUNS_PER_IP, env.GUEST_RUNS_PER_DAY] : [env.ATTACK_RUNS_PER_IP, env.ATTACK_RUNS_PER_DAY];
   const who = keyedHash(ip).slice(0, 24);
+  // A Razorpay test account has 30 links in all, so runs are counted per account: a new key starts at zero.
+  const account = keyedHash(`razorpay:${env.RAZORPAY_KEY_ID ?? ""}`).slice(0, 16);
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(7242002)`);
-    const today = and(eq(events.type, "guest.run"), gt(events.createdAt, sql`now() - interval '24 hours'`));
+    const today = and(eq(events.type, type), gt(events.createdAt, sql`now() - interval '24 hours'`), type === "guest.run" ? sql`${events.payload}->>'account' = ${account}` : undefined);
     const [n] = await tx.select({ all: sql<string>`count(*)`, mine: sql<string>`count(*) filter (where ${events.payload}->>'who' = ${who})` }).from(events).where(today);
-    if (Number(n?.mine ?? 0) >= env.GUEST_RUNS_PER_IP) return { ok: false, reason: "ip" };
-    if (Number(n?.all ?? 0) >= env.GUEST_RUNS_PER_DAY) return { ok: false, reason: "day" };
-    await tx.insert(events).values({ id: `guest_${randomBytes(9).toString("hex")}`, source: "bahi", type: "guest.run", payload: { who, action } });
+    if (Number(n?.mine ?? 0) >= perIp) return { ok: false, reason: "ip" };
+    if (Number(n?.all ?? 0) >= perDay) return { ok: false, reason: "day" };
+    await tx.insert(events).values({ id: `guest_${randomBytes(9).toString("hex")}`, source: "bahi", type, payload: { who, action, account } });
     return { ok: true };
   });
 }
@@ -131,7 +134,7 @@ async function guestAction(action: GuestAction, amountInr: number, run: GuestRun
 
   const env = getEnv();
   const amount = action === "big" ? Math.round(env.APPROVAL_THRESHOLD_INR * 1.5) : amountInr;
-  emit({ type: "run_started", command: `Demo Customer ko ${formatINR(amount)} ka payment link bhejo`, inputMode: "text", mode: io.mode });
+  emit({ type: "run_started", command: `Send Demo Customer a payment link for ${formatINR(amount)}`, inputMode: "text", mode: io.mode });
   const today = istDateKey(new Date());
   const { row } = await reserveInvoice(db, { client: guestClient(visitor), description: "Website redesign (demo)", amountInr: amount, issuedOn: today, dueOn: today, intentKey: `guest-${run.runId.replace(/^run_/, "")}` });
   const callId = `g_${randomBytes(4).toString("hex")}`;

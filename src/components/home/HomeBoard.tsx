@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
 import type { HomeData, Risk } from "@/lib/collect/home";
 import { formatDateIST, formatINR, formatIST } from "@/lib/format";
+import { BulkList, MemoryCard } from "./BulkList";
 import { DecisionCard, LabelForm, LABELS } from "./DecisionCard";
 import { post } from "./post";
 import { useT } from "@/lib/i18n/client";
@@ -81,6 +82,7 @@ export function HomeBoard({ data, failed, refresh, clients, role }: { data: Home
   const toast = useToast();
   const file = useRef<HTMLInputElement>(null);
   const [reading, setReading] = useState(false);
+  const [listing, setListing] = useState(false);
   const done = (message: string, ok: boolean) => {
     toast.show({ tone: ok ? undefined : "error", title: message });
     refresh();
@@ -118,9 +120,11 @@ export function HomeBoard({ data, failed, refresh, clients, role }: { data: Home
         </div>
         <div>
           <dt className="text-[13px] font-semibold text-ink-soft">{t("Aaj ke wade")}</dt>
-          <dd className="mt-1 text-[14px] text-ink">{data.promisesToday.length ? data.promisesToday.map((p) => `${p.client} ${formatINR(p.leftInr)}${p.followUpToday ? " (kal ka, aaj follow-up)" : ""}`).join(", ") : t("Koi nahi")}</dd>
+          <dd className="mt-1 text-[14px] text-ink">{data.promisesToday.length ? data.promisesToday.map((p) => `${p.client} ${formatINR(p.leftInr)}${p.followUpToday ? t(" (kal ka, aaj follow-up)") : ""}`).join(", ") : t("Koi nahi")}</dd>
         </div>
       </dl>
+
+      {data.bulk ? <BulkList key={data.bulk.id} plan={data.bulk} role={role} onDone={done} /> : null}
 
       <Card labelledBy="decide-title">
         <CardHeader
@@ -148,9 +152,9 @@ export function HomeBoard({ data, failed, refresh, clients, role }: { data: Home
         )}
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card labelledBy="age-title">
-          <CardHeader id="age-title" title={t("Kitna late")} hint={t("Due date nikle hue bill, kitne din se.")} />
+          <CardHeader id="age-title" title={t("Kitna late")} hint={t("Due date nikle hue bill, kitne din se.")} action={data.overdue.some((a) => a.count) && !data.bulk ? <Button size="sm" disabled={listing} onClick={() => { setListing(true); void post("/api/bulk", {}).then((r) => { setListing(false); done(r.message, r.ok); }); }}>{t("Sabko yaad dilao")}</Button> : undefined} />
           <ul className="px-4 py-2">
             {data.overdue.map((a) => (
               <li key={a.label} className="py-2">
@@ -174,10 +178,10 @@ export function HomeBoard({ data, failed, refresh, clients, role }: { data: Home
                 <li key={b.invoiceId} className="border-b border-rule/70 px-4 py-2.5 last:border-b-0">
                   <div className="flex items-center justify-between gap-2">
                     <p className="min-w-0 truncate text-sm font-semibold text-ink">{b.client} <span className="num font-normal">{formatINR(b.leftInr)}</span></p>
-                    <Chip tone={RISK[b.risk].tone}>{RISK[b.risk].label}</Chip>
+                    <Chip tone={RISK[b.risk].tone}>{t(RISK[b.risk].label)}</Chip>
                   </div>
                   <p className="mt-0.5 text-[12.5px] text-ink-soft">
-                    <span className="num">{b.expectedOn ? day(b.expectedOn) : t("Tareekh nahi")}</span>: {b.reason}.{" "}
+                    <span className="num">{b.expectedOn ? day(b.expectedOn) : t("Tareekh nahi")}</span>: {t(b.reason)}.{" "}
                     <Link href={`/notice/${b.invoiceId}`} className="font-semibold text-bahi-ink underline-offset-4 hover:underline">{t("Notice")}</Link>
                   </p>
                 </li>
@@ -189,13 +193,15 @@ export function HomeBoard({ data, failed, refresh, clients, role }: { data: Home
         </Card>
       </div>
 
+      <MemoryCard rows={data.memory} />
+
       {data.paused.length ? (
         <Card labelledBy="paused-title">
           <CardHeader id="paused-title" title={t("Ruke hue reminder")} />
           <ul>
             {data.paused.map((p) => (
               <li key={p.invoiceId} className="flex flex-wrap items-center justify-between gap-2 border-b border-rule/70 px-4 py-2.5 last:border-b-0">
-                <p className="text-[13.5px] text-ink"><span className="font-semibold">{p.client}</span> <span className="num text-ink-faint-text">{p.invoiceId}</span>: {p.why}</p>
+                <p className="text-[13.5px] text-ink"><span className="font-semibold">{p.client}</span> <span className="num text-ink-faint-text">{p.invoiceId}</span>: {t(p.why)}</p>
                 <Button size="sm" variant="ghost" onClick={() => void post("/api/collections", { do: "resume", invoiceId: p.invoiceId }).then((r) => done(r.message, r.ok))}>{t("Chalu karo")}</Button>
               </li>
             ))}
@@ -203,15 +209,15 @@ export function HomeBoard({ data, failed, refresh, clients, role }: { data: Home
         </Card>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card labelledBy="why-title">
           <CardHeader id="why-title" title={t("Bahi ne kya kiya, aur kyun")} />
           {data.why.length ? (
             <ul>
               {data.why.map((a) => (
                 <li key={a.id} className="border-b border-rule/70 px-4 py-2.5 last:border-b-0">
-                  <p className="text-sm font-semibold break-words text-ink">{a.what}</p>
-                  <p className="mt-0.5 text-[12.5px] break-words text-ink-soft"><span className="font-semibold">{t("Kyun?")}</span> {a.trigger}. {a.rule}. {a.result}.</p>
+                  <p className="text-sm font-semibold break-words text-ink">{t(a.what)}</p>
+                  <p className="mt-0.5 text-[12.5px] break-words text-ink-soft"><span className="font-semibold">{t("Kyun?")}</span> {t(a.trigger)}. {t(a.rule)}. {t(a.result)}.</p>
                   <p className="num mt-0.5 text-[11.5px] text-ink-faint-text">{formatIST(a.at)}</p>
                 </li>
               ))}

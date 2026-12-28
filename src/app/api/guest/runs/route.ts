@@ -45,7 +45,8 @@ export async function POST(request: Request) {
     console.error("[guest] database unavailable", e);
     return Response.json({ error: "Live test is not available right now.", useRecorded: true }, { status: 503 });
   }
-  const quota = await takeGuestRun(db, ip, action);
+  // The trick makes no link, so it does not use up the few that do.
+  const quota = await takeGuestRun(db, ip, action, action === "trick" ? "attack.run" : "guest.run");
   if (!quota.ok) {
     const error = quota.reason === "ip" ? `You have used your ${env.GUEST_RUNS_PER_IP} live runs for today.` : "Today's live runs are used up.";
     return Response.json({ error, limit: true }, { status: 429 });

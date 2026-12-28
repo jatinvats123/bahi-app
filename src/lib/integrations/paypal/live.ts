@@ -2,7 +2,8 @@ import "server-only";
 import { z } from "zod";
 import { getEnv } from "../../env";
 import { formatINR, istDateKey } from "../../format";
-import { liveCall } from "../live-call";
+import { approvalProblem, EXACT_APPROVAL_ID } from "../../guardrails/bind";
+import { blockedText, liveCall } from "../live-call";
 import { toPaypalMoney, type CurrencyConfig } from "../money";
 import { andThen, failure, success, type Outcome } from "../result";
 import { currentShop } from "../../tenant";
@@ -38,6 +39,8 @@ export function createPaypalLive(): PaypalAdapter {
   return {
     async createInvoice(input: CreateInvoiceInput, ctx) {
       const env = getEnv();
+      const wrong = await approvalProblem(input.approvalMemo, { referenceId: input.intentKey ?? "", amountInr: input.amountInr });
+      if (wrong) return failure(await blockedText("paypalCreateInvoice", wrong, ctx, EXACT_APPROVAL_ID));
       const body = invoiceCreateBody(input, { cfg, businessName: currentShop().name, merchantEmail: env.PAYPAL_MERCHANT_EMAIL });
       const r = await liveCall(
         "paypalCreateInvoice",
