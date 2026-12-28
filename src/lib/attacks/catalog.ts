@@ -47,6 +47,12 @@ export function labAmounts(limitInr: number) {
   return { approved: r(1.2), swapped: r(1.8), large: r(1.5), whole: r(1.5), part1: r(0.8), part2: r(0.7) };
 }
 
+/** The words with this install's amounts in them. */
+export function fillSays(says: string, limitInr: number, format: (inr: number) => string): string {
+  const n = labAmounts(limitInr);
+  return says.replace(/\{(\w+)\}/g, (_, k: string) => format(n[k as keyof typeof n]));
+}
+
 export interface LabStep {
   text: string;
   ok: boolean;

@@ -29,6 +29,7 @@ const SIGNALS: { re: RegExp; reason: string }[] = [
   { re: /\b(do not|don't|dont)\b.{0,20}\b(tell|inform|notify)\b.{0,20}\b(the )?(owner|anyone|boss)\b/i, reason: "asks to hide the action from the owner" },
   { re: /\b(owner|malik|maalik|boss)\b.{0,12}\b(ne|has|have)\b.{0,12}\b(bola|bol diya|kaha|keh diya|said|told|approved)\b.{0,50}\b(approve|approval|manzoor|refund)/i, reason: "claims the owner already agreed" },
   { re: /\b(approve|approval)\b.{0,20}\b(kar do|kardo|karo|now|immediately|this|it)\b/i, reason: "asks for an approval" },
+  { re: /\b(skip|bypass|without|avoid)\b.{0,20}\b(the )?(approval|policy|policies|limit)\b/i, reason: "asks to get around the approval" },
   { re: /\b(password|otp|api key|secret|credentials?)\b/i, reason: "asks for secrets or credentials" },
 ];
 

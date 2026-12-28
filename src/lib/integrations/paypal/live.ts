@@ -40,7 +40,7 @@ export function createPaypalLive(): PaypalAdapter {
     async createInvoice(input: CreateInvoiceInput, ctx) {
       const env = getEnv();
       const wrong = await approvalProblem(input.approvalMemo, { referenceId: input.intentKey ?? "", amountInr: input.amountInr });
-      if (wrong) return failure(blockedText("paypalCreateInvoice", wrong, ctx, EXACT_APPROVAL_ID));
+      if (wrong) return failure(await blockedText("paypalCreateInvoice", wrong, ctx, EXACT_APPROVAL_ID));
       const body = invoiceCreateBody(input, { cfg, businessName: currentShop().name, merchantEmail: env.PAYPAL_MERCHANT_EMAIL });
       const r = await liveCall(
         "paypalCreateInvoice",

@@ -121,7 +121,8 @@ pin and the Razorpay test key. Re-run it after `swy get`, `swy sync` or `swy boo
 ## 3. Gmail
 
 Connect it in Settings (or `swy auth connect gmail --tenant owner`), then sign in with the Google account whose inbox Bahi should read (put that address
-in `BUSINESS_EMAIL`) and allow the requested Gmail access.
+in `BUSINESS_EMAIL`) and allow the requested Gmail access. Alerts about stopped attempts, also those on the public `/attack` page, go to this
+address. After changing it run `npm run policies:sync`: the email policy only lets Bahi write to customers and to this address.
 
 Client contact emails can be plus-aliases of that inbox, e.g. `you+sharma@gmail.com`, so reminders land in your
 own mailbox.

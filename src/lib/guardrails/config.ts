@@ -26,7 +26,7 @@ export async function guardrailConfig(db: Db): Promise<GuardrailConfig> {
         id: s.id,
         approvalThresholdInr: s.approvalThresholdInr,
         refundBlockThresholdInr: s.refundBlockThresholdInr,
-        allowedRecipients: mine.flatMap((c) => [c.email, c.paypal ?? ""]).filter(Boolean),
+        allowedRecipients: [...mine.flatMap((c) => [c.email, c.paypal ?? ""]), s.email ?? ""].filter(Boolean),
         allowedNumbers: [...mine.flatMap((c) => c.phone ?? []), ...(s.id === FIRST_SHOP && env.OWNER_WHATSAPP ? [env.OWNER_WHATSAPP] : [])],
         allowedChats: chatRows.filter((c) => c.shop === s.id).map((c) => c.id),
       };

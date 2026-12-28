@@ -95,7 +95,7 @@
  "Bahi ne kya kiya, aur kyun": "बही ने क्या किया, और क्यों",
  "Bahi phir chalu karein": "बही फिर चालू करें",
  "Bahi phir se chalu hai.": "बही फिर से चालू है।",
- "Bahi sirf client list ke {n} pate par email bhej sakta hai. Baaki har pata ruk jaata hai.": "बही सिर्फ़ ग्राहक सूची के {n} पतों पर ईमेल भेज सकती है। बाक़ी हर पता रुक जाता है।",
+ "Bahi sirf client list ke {n} pate aur aapke apne pate par email bhej sakta hai. Baaki har pata ruk jaata hai.": "बही सिर्फ़ ग्राहक सूची के {n} पतों और आपके अपने पते पर ईमेल भेज सकता है। बाक़ी हर पता रुक जाता है।",
  "Band": "बंद",
  "Band karein": "बंद करें",
  "Band karo": "बंद करो",
@@ -822,5 +822,12 @@
  "Juda hai: {name}": "जुड़ा है: {name}",
  "Abhi nahi juda": "अभी नहीं जुड़ा",
  "Link banayein": "लिंक बनाएँ",
- "Is phone par kholein": "इसी डिवाइस पर खोलें"
+ "Is phone par kholein": "इसी डिवाइस पर खोलें",
+ "Har roki gayi koshish ki khabar": "हर रोकी गई कोशिश की ख़बर",
+ "Jab bhi kuch rukta hai, {email} par email jaata hai: kya koshish hui, kis niyam ne roka aur kis baat se shuru hui.": "जब भी कुछ रुकता है, {email} पर ईमेल जाता है: क्या कोशिश हुई, किस नियम ने रोका और किस बात से शुरू हुई।",
+ "Aapka email pata set nahi hai, isliye khabar nahi ja sakti.": "आपका ईमेल पता सेट नहीं है, इसलिए ख़बर नहीं जा सकती।",
+ "Emergency stop mein bhi ye email jaata hai. Bahut saari koshishein ek saath hon to ek hi email mein aati hain.": "इमरजेंसी स्टॉप में भी यह ईमेल जाता है। बहुत सारी कोशिशें एक साथ हों तो एक ही ईमेल में आती हैं।",
+ "Pichhla email: {when}.": "पिछला ईमेल: {when}।",
+ "Abhi tak koi email nahi gaya.": "अभी तक कोई ईमेल नहीं गया।",
+ "{n} khabar bhejni baaki hai.": "{n} ख़बर भेजनी बाक़ी है।"
 }

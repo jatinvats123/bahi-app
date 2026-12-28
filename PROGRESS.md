@@ -12,6 +12,16 @@ Running log across phases. Update at the end of every phase (see CLAUDE.md secti
 - [-] 6. Laya System-1 layer (optional): **skipped** by decision (26 Sep); Laya removed from UI, env and docs
 - [x] **7. Demo hardening and submission** (26 Sep 2026): `demo:reset`, failure drills, network hardening, README + architecture diagram, runbook, pitch; S1-S6 verified live after a reset
 
+## Owner alerts by email (28 Dec 2026)
+
+- **Why**: Holiday Hacks, Swytchcode's suggested track "Break the agent" asks that every blocked or suspicious attempt emails the owner through Swytchcode's Gmail: what was tried, what stopped it, the words behind it. Bahi only had Slack.
+- **Done**: table `alerts` (migration 0005), written by code where something is stopped, emailed within about 15 seconds. All 15 attacks on `/attack` write their alert through the normal code path, and the page and the receipt say whether the email went out. Settings, Guardrails shows the address and what is waiting.
+- **Decisions**: the alert passes the emergency stop, because otherwise pressing stop silences the alarm. After 10 emails in an hour the rest are grouped every 15 minutes; a new kind of attempt does not wait. Visitors' attacks on `/attack` go to the owner of the first shop and are counted apart. A large bill waiting for a yes is not an alert.
+- **Found while building**: the alert lands in the inbox Bahi reads and quotes the attacker, so Bahi would have raised an alert about its own alert. The inbox search now leaves out mail with "Bahi alert" in the subject.
+- **Verified**: 304 unit tests (mock mode, and the live runtime with only the Swytchcode program replaced), 15 of 15 attacks and 4 of 4 actions with `npm run attacks` in mock mode, browser tests. The Swytchcode program on this laptop is too old for the version-2 policies, so the changed address list was not checked against the real one; the rules themselves did not change.
+- **Tests**: the "Remind everyone" browser test found an empty list when run Monday to Saturday between 9 and 7, because the worker had already sent the reminders. It did so before this change too, and is now skipped at that moment; the attack lab has its own test.
+- **Open**: a real email. On the live server: set `BUSINESS_EMAIL`, connect Gmail for the first shop, deploy, `npm run policies:sync`, then run one attack on `/attack` and look in the inbox. Not covered: opening another shop's bill by its number finds nothing, but raises no alert (marking it paid does).
+
 ## Telegram (28 Dec 2026)
 
 - **Why**: Twilio's new trial sends only its own templates, to one phone, and the old sandbox is gone. WhatsApp stays in the code, not tested live. Telegram is free and does the same story.

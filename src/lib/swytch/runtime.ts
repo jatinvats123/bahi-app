@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { getEnv } from "../env";
 import type { RunEventDraft } from "../events";
+import { alertStoppedCall } from "../guardrails/alerts";
 import { isApprovalGate } from "../guardrails/policies";
 import { stopProblem } from "../guardrails/stop";
 import { setConnection } from "../store/connections";
@@ -116,7 +117,7 @@ class SwytchcodeRuntime {
       emit({ type: "tool_call", callId, integration, tool, inputSummary: opts.inputSummary ?? "" });
     }
 
-    const fail = (raw: ExecError): ExecResult<T> => {
+    const fail = async (raw: ExecError): Promise<ExecResult<T>> => {
       const ms = elapsed();
       // A block by an approval-gate policy means "waiting for the owner", not "never" (see guardrails/policies.ts).
       const gated: ExecError = raw.kind === "policy_blocked" && isApprovalGate(raw.policyId) ? { ...raw, kind: "approval_required", approvalVia: "bahi" } : raw;
@@ -133,6 +134,7 @@ class SwytchcodeRuntime {
           emit({ type: "tool_result", callId, ok: false, summary: ownerMessage(error, INTEGRATION_LABEL[integration]), ms, retries: 0, ...(error.kind === "not_connected" ? { connect: true } : {}) });
         }
       }
+      if (!opts.dryRun) await alertStoppedCall(tool, error, opts.inputSummary);
       return { ok: false, status: statusFromError(error) as Exclude<ExecStatus, "done">, error, ms, callId };
     };
 

@@ -11,7 +11,7 @@ export function createRazorpayLive(): RazorpayAdapter {
   return {
     async createLink(input, ctx) {
       const wrong = await approvalProblem(input.approvalStamp, { referenceId: input.referenceId, clientId: input.clientId, amountInr: input.amountPaise / 100 });
-      if (wrong) return failure(blockedText("razorpayCreateLink", wrong, ctx, EXACT_APPROVAL_ID));
+      if (wrong) return failure(await blockedText("razorpayCreateLink", wrong, ctx, EXACT_APPROVAL_ID));
       const r = await liveCall("razorpayCreateLink", { body: linkCreateBody(input) }, LinkRawSchema, { ctx, summary: `${input.clientName}, ${formatINR(input.amountPaise / 100)}`, what: "Razorpay payment link" });
       return r.ok ? success(toPaymentLink(r.value), r.ms) : r;
     },

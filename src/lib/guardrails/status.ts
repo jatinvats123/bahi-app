@@ -5,6 +5,7 @@ import type { Translate } from "../i18n/core";
 import { loadSwytchProject } from "../swytch/project";
 import { currentShop, tenantDb } from "../tenant";
 import { listClients } from "../store/customers";
+import { alertStatus } from "./alert-mail";
 import { guardrailConfig } from "./config";
 import { policiesPath } from "./sync";
 import { buildPoliciesFile, explainPolicies, type PolicyExplainer } from "./policies";
@@ -14,6 +15,8 @@ export interface GuardrailStatus {
   /** policies.json matches what `npm run policies:sync` would write. */
   inSync: boolean;
   fileMissing: boolean;
+  /** Where the email about stopped attempts goes. */
+  alerts: { email: string | null; waiting: number; lastAt: string | null };
   approvalMode: "desk" | "native";
   approvalTimeoutSec: number;
   idempotency: { library: string; mode: string; header: string | null }[];
@@ -48,6 +51,7 @@ export async function guardrailStatus(t: Translate): Promise<GuardrailStatus> {
     policies: explainPolicies({ approvalMode: cfg.approvalMode, approvalThresholdInr, refundBlockThresholdInr, recipientCount: (await listClients()).filter((c) => c.email).length }, t).map((p) => ({ ...p, active: mock || activeIds.has(p.id) })),
     inSync: mock || current === expected,
     fileMissing: !mock && current === "",
+    alerts: await alertStatus(tenantDb()).catch(() => ({ email: currentShop().email, waiting: 0, lastAt: null })),
     approvalMode: cfg.approvalMode,
     approvalTimeoutSec: env.APPROVAL_TIMEOUT_SEC,
     idempotency,

@@ -36,6 +36,13 @@
       "when": 1798397413203,
       "tag": "0004_telegram",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798450843912,
+      "tag": "0005_alerts",
+      "breakpoints": true
     }
   ]
 }

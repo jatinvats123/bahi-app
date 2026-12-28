@@ -17,6 +17,7 @@ import { approvals, invoices, jobs, messages, settings } from "./db/schema";
 import { getEnv } from "./env";
 import { formatINR } from "./format";
 import { swytchcodeHitlStatus } from "./guardrails/live";
+import { sendWaitingAlerts } from "./guardrails/alert-mail";
 import { getApprovalStore } from "./guardrails/approvals";
 import { getIntegrations } from "./integrations";
 import type { CreateLinkInput, Integrations } from "./integrations/types";
@@ -184,6 +185,8 @@ async function sweepExpired(db: Db): Promise<void> {
 /** Run every due job. Returns how many ran. `io` and `now` are only for tests. */
 export async function runDueJobs(db: Db, io?: Integrations, now?: Date): Promise<number> {
   const clock = () => now ?? new Date();
+  // First, and not a job: a stopped shop's jobs wait, its alerts do not.
+  await sendWaitingAlerts(db, clock(), io).catch((e: unknown) => console.error("[jobs] alerts not sent", e));
   await sweepExpired(db);
   for (const id of await allShopIds(db)) {
     // One shop's trouble must not hold up the others.

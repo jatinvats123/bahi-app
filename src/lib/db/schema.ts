@@ -371,6 +371,33 @@ export const approvalLinks = pgTable("approval_links", {
   usedAt: at("used_at"),
 });
 
+/** Every stopped or suspicious attempt the owner is told about by email. Written before the email goes out; see src/lib/guardrails/alerts.ts. */
+export const alerts = pgTable(
+  "alerts",
+  {
+    id: text("id").primaryKey(),
+    /** The shop whose owner is told. */
+    workspace: text("workspace").notNull(),
+    /** It happened on the public demo pages, not in this shop's books. */
+    visitor: boolean("visitor").notNull().default(false),
+    what: text("what").notNull(),
+    rule: text("rule").notNull(),
+    by: text("by", { enum: ["swytchcode", "bahi"] }).notNull(),
+    exitCode: integer("exit_code"),
+    reason: text("reason").notNull(),
+    /** Where the words that set it off came from, and the words, cleaned. */
+    source: text("source").notNull(),
+    input: text("input").notNull().default(""),
+    times: integer("times").notNull().default(1),
+    at: at("at").notNull().defaultNow(),
+    /** Taken by a sender; free again after a few minutes if it did not finish. */
+    claimedAt: at("claimed_at"),
+    emailedAt: at("emailed_at"),
+  },
+  (t) => [index("alerts_waiting_idx").on(t.workspace, t.emailedAt), index("alerts_rule_idx").on(t.workspace, t.rule, t.at)],
+);
+export type AlertRow = typeof alerts.$inferSelect;
+
 /** Which Telegram chat belongs to whom. No customer = the owner. */
 export const chats = pgTable(
   "chats",

@@ -9,5 +9,5 @@ export async function POST(request: Request, ctx: { params: Promise<{ shop: stri
   const { shop } = await ctx.params;
   const secret = /^shop_[0-9a-f]{16}$/.test(shop) ? await webhookSecretOf(await getDb(), shop) : null;
   if (!secret) return Response.json({ error: "not found" }, { status: 404 });
-  return razorpayWebhook(request, secret, async () => shop);
+  return razorpayWebhook(request, secret, async () => shop, shop);
 }

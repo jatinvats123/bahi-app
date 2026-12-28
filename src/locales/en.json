@@ -95,7 +95,7 @@
  "Bahi ne kya kiya, aur kyun": "What Bahi did, and why",
  "Bahi phir chalu karein": "Start Bahi again",
  "Bahi phir se chalu hai.": "Bahi is running again.",
- "Bahi sirf client list ke {n} pate par email bhej sakta hai. Baaki har pata ruk jaata hai.": "Bahi can email only the {n} addresses in your customer list. Every other address is stopped.",
+ "Bahi sirf client list ke {n} pate aur aapke apne pate par email bhej sakta hai. Baaki har pata ruk jaata hai.": "Bahi can only email the {n} addresses in the customer list and your own address. Every other address is stopped.",
  "Band": "Down",
  "Band karein": "Turn off",
  "Band karo": "Close",
@@ -822,5 +822,12 @@
  "Juda hai: {name}": "Joined: {name}",
  "Abhi nahi juda": "Not joined yet",
  "Link banayein": "Make a link",
- "Is phone par kholein": "Open on this device"
+ "Is phone par kholein": "Open on this device",
+ "Har roki gayi koshish ki khabar": "An alert for every stopped attempt",
+ "Jab bhi kuch rukta hai, {email} par email jaata hai: kya koshish hui, kis niyam ne roka aur kis baat se shuru hui.": "Whenever something is stopped, {email} gets an email: what was tried, which rule stopped it and what set it off.",
+ "Aapka email pata set nahi hai, isliye khabar nahi ja sakti.": "Your email address is not set, so alerts cannot be sent.",
+ "Emergency stop mein bhi ye email jaata hai. Bahut saari koshishein ek saath hon to ek hi email mein aati hain.": "This email goes out during an emergency stop too. Many attempts at once arrive in one email.",
+ "Pichhla email: {when}.": "Last email: {when}.",
+ "Abhi tak koi email nahi gaya.": "No email has been sent yet.",
+ "{n} khabar bhejni baaki hai.": "{n} waiting to be sent."
 }

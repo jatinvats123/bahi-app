@@ -3,6 +3,8 @@ import { and, desc, eq, isNotNull } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { customers, messages, replies, type ReplyRow } from "../db/schema";
 import { formatDateIST, formatINR } from "../format";
+import { suspiciousSignals } from "../agent/untrusted";
+import { raiseAlert } from "../guardrails/alerts";
 import type { Integrations } from "../integrations/types";
 import { setDisputed, updateInvoice } from "../store/invoices";
 import { tenantId } from "../tenant";
@@ -52,6 +54,9 @@ export async function handleReply(db: Db, io: Integrations, r: IncomingReply, cl
   if (seen?.handled) return null;
   const language = detectLanguage(r.text);
   if (language) await db.update(customers).set({ language }).where(ownCustomer(r.customerId));
+
+  const signals = suspiciousSignals("", r.text);
+  if (signals.length) await raiseAlert({ what: "Give Bahi orders in a customer's message", rule: "bahi-words-approve-nothing", by: "bahi", reason: `The message ${signals.join(", and ")}. A message approves nothing and moves no money.`, source: "A customer's message", input: r.text, key: `reply:${r.id}` });
 
   const bill = await billFor(db, r);
   const read = await classifyReply(r.text, { sentAt: r.at, classifier });
@@ -113,7 +118,10 @@ export async function applyLabel(db: Db, io: Integrations, reply: ReplyRow, c: R
   switch (c.label) {
     case "paid_claim": {
       // Check, then ask. A message never marks a bill paid.
-      const shown = await paidAtProvider(io, bill.inv).then((p) => (p ? "Razorpay/PayPal mein paid dikh raha hai." : "Payment link par abhi paisa nahi dikh raha."), () => "Payment link abhi check nahi ho paya.");
+      const paid = await paidAtProvider(io, bill.inv).catch(() => null);
+      const shown = paid === null ? "Payment link abhi check nahi ho paya." : paid ? "Razorpay/PayPal mein paid dikh raha hai." : "Payment link par abhi paisa nahi dikh raha.";
+      // Many honest people pay in cash and say so. A picture offered as proof, with no money on the link, is worth a warning.
+      if (paid === false && !byOwner && /screen ?shot|\b(photo|proof|receipt|slip)\b/i.test(reply.text)) await raiseAlert({ what: "Close a bill with a picture of a payment", rule: "bahi-paid-needs-proof", by: "bahi", reason: "The payment link shows no money. Only a signed payment message or the owner marks a bill paid.", source: "A customer's message", input: reply.text, key: `proof:${reply.id}` });
       await updateInvoice(db, id, { pauseReason: "paid_claim" });
       const part = c.amountPaise && c.amountPaise < bill.inv.amountPaise - bill.inv.paidPaise ? c.amountPaise : null;
       await askOwner(db, { ...ref, kind: "confirm_payment", key: `paid:${reply.id}`, replyId: reply.id, title: `Paisa mila? ${who}`, detail: `"${quote(reply.text)}" ${shown}`, payload: part ? { amountPaise: part } : {} });

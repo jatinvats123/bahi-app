@@ -29,7 +29,7 @@ export function createRazorpayMock(): RazorpayAdapter {
   return {
     createLink: async (input, ctx) => {
       const wrong = await approvalProblem(input.approvalStamp, { referenceId: input.referenceId, clientId: input.clientId, amountInr: input.amountPaise / 100 });
-      if (wrong) return failure(blockedText("razorpayCreateLink", wrong, ctx, EXACT_APPROVAL_ID));
+      if (wrong) return failure(await blockedText("razorpayCreateLink", wrong, ctx, EXACT_APPROVAL_ID));
       return mockCall("razorpayCreateLink", ctx, `${input.clientName}, Rs ${input.amountPaise / 100}`, () => {
         const id = nextId("plink_mock_");
         const link = { id, referenceId: input.referenceId, status: "created", amountPaise: input.amountPaise, paidPaise: 0, currency: input.currency, url: `https://rzp.io/i/${id}`, paymentIds: [] };
@@ -59,7 +59,7 @@ export function createPaypalMock(): PaypalAdapter {
   return {
     createInvoice: async (input, ctx) => {
       const wrong = await approvalProblem(input.approvalMemo, { referenceId: input.intentKey ?? "", amountInr: input.amountInr });
-      if (wrong) return failure(blockedText("paypalCreateInvoice", wrong, ctx, EXACT_APPROVAL_ID));
+      if (wrong) return failure(await blockedText("paypalCreateInvoice", wrong, ctx, EXACT_APPROVAL_ID));
       return mockCall("paypalCreateInvoice", ctx, input.clientName, () => {
         const id = nextId("INV2-MOCK-");
         const inv = {

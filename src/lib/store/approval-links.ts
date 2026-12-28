@@ -4,7 +4,9 @@ import { and, eq, gt, isNull } from "drizzle-orm";
 import { keyedHash } from "../auth/secret";
 import type { Db } from "../db/client";
 import { approvalLinks } from "../db/schema";
+import { raiseAlert } from "../guardrails/alerts";
 import { getApprovalStore, type ApprovalRecord, type ApprovalStore, type DecideResult } from "../guardrails/approvals";
+import { currentTrigger } from "../guardrails/trigger";
 import { tenantId } from "../tenant";
 
 /**
@@ -19,9 +21,14 @@ export interface Person {
 }
 export type Decided = DecideResult | { ok: false; reason: "owner_only" | "elsewhere" | "used" | "bad_link"; record?: ApprovalRecord };
 
+const ownerOnly = (who: Person) => raiseAlert({ what: "Approve a bill from a staff login", rule: "bahi-owner-only", by: "bahi", reason: "Only the owner's login can approve money.", ...(currentTrigger() ? {} : { source: "A signed-in person", input: who.name }) });
+
 /** The only way an approval is decided by a person. Staff are refused before anything is looked up. */
 export async function decideApproval(id: string, decision: "approved" | "denied", who: Person, store: ApprovalStore = getApprovalStore()): Promise<Decided> {
-  if (who.role !== "owner") return { ok: false, reason: "owner_only" };
+  if (who.role !== "owner") {
+    await ownerOnly(who);
+    return { ok: false, reason: "owner_only" };
+  }
   // APPROVAL_MODE=native: only Swytchcode's own approver can release the call.
   if ((await store.peek(id))?.via === "swytchcode") return { ok: false, reason: "elsewhere" };
   return store.decide(id, decision, who.name);
@@ -46,11 +53,16 @@ export async function readApprovalLink(db: Db, token: string, store: ApprovalSto
 
 /** Decide through a link: it is used up in one step, so a second press or a forwarded link finds it gone. */
 export async function decideByLink(db: Db, token: string, decision: "approved" | "denied", who: Person, store: ApprovalStore = getApprovalStore()): Promise<Decided> {
-  if (who.role !== "owner") return { ok: false, reason: "owner_only" };
+  if (who.role !== "owner") {
+    await ownerOnly(who);
+    return { ok: false, reason: "owner_only" };
+  }
   if (!LINK_TOKEN_RE.test(token)) return { ok: false, reason: "bad_link" };
   const [link] = await db.update(approvalLinks).set({ usedAt: new Date() }).where(and(mine(token), isNull(approvalLinks.usedAt), gt(approvalLinks.expiresAt, new Date()))).returning();
   if (!link) {
     const [old] = await db.select().from(approvalLinks).where(mine(token));
+    // Used, or made up: either way somebody tried to approve with a link that is not theirs to use.
+    if (!old || old.usedAt) await raiseAlert({ what: `${decision === "approved" ? "Approve" : "Decline"} a bill with ${old ? "an approval link that was already used" : "an approval link Bahi never made"}`, rule: "bahi-link-works-once", by: "bahi", reason: "An approval link works once.", ...(currentTrigger() ? {} : { source: "A signed-in person", input: who.name }) });
     return { ok: false, reason: old ? (old.usedAt ? "used" : "expired") : "bad_link" };
   }
   try {

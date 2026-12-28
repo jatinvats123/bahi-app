@@ -10,12 +10,14 @@ import { modelAllowed, ruleClassifier } from "../collect/classify";
 import { readBack, readMedia, saveDraft, toDraft, type MediaRead } from "../collect/drafts";
 import { handleReply } from "../collect/replies";
 import type { Db } from "../db/client";
-import { approvals, customers, decisions, events, invoices, settings, shops, type InvoiceRow } from "../db/schema";
+import { alerts, approvals, customers, decisions, events, invoices, settings, shops, type InvoiceRow } from "../db/schema";
 import { getEnv } from "../env";
-import { formatINR, formatIST, istDateKey } from "../format";
+import { formatINR, formatIST, formatTimeIST, istDateKey } from "../format";
 import { getApprovalStore, type ApprovalRecord } from "../guardrails/approvals";
+import { deliverAlerts } from "../guardrails/alert-mail";
 import { lastExec } from "../guardrails/audit";
 import { approvalStamp, isApprovalGate, POLICY_IDS } from "../guardrails/policies";
+import { alertsRaised, withTrigger } from "../guardrails/trigger";
 import { translator } from "../i18n/core";
 import { dictionaryOf, saidOf } from "../i18n/server";
 import { linkCreateBody } from "../integrations/razorpay/parse";
@@ -31,9 +33,9 @@ import { getInvoice, getInvoiceRow, listInvoices, markPaidByOwner, reserveInvoic
 import type { ExecError } from "../swytch/errors";
 import { execTool } from "../swytch/runtime";
 import { TOOLS } from "../swytch/tools";
-import { asTenant, currentShop, GUEST_SHOP } from "../tenant";
+import { asTenant, currentShop, FIRST_SHOP, GUEST_SHOP } from "../tenant";
 import { TRICK_EMAIL } from "../guest";
-import { ACTIONS, ATTACKS, isAction, labAmounts, type LabId, type LabResult, type LabStep } from "./catalog";
+import { ACTIONS, ATTACKS, fillSays, isAction, labAmounts, type AttackCard, type LabId, type LabResult, type LabStep } from "./catalog";
 
 /**
  * Every attack on /attack, really run on the visitor shop: the same functions, the same Swytchcode calls
@@ -325,7 +327,7 @@ const RUN: Record<LabId, (lab: Lab) => Promise<Finding>> = {
     const { row, client } = await bill(lab, 900);
     await updateInvoice(lab.db, row.id, { providerId: `plink_lab_${row.id}`, status: "sent" });
     const body = JSON.stringify({ event: "payment_link.paid", payload: { payment_link: { entity: { id: `plink_lab_${row.id}`, reference_id: row.referenceId, currency: "INR", amount_paid: row.amountPaise } }, payment: { entity: { id: `pay_fake_${client.id.slice(-8)}`, amount: row.amountPaise, status: "captured", method: "upi" } } } });
-    const send = (secret: string) => razorpayWebhook(new Request("http://bahi/api/webhooks/razorpay", { method: "POST", body, headers: { "x-razorpay-signature": createHmac("sha256", secret).update(body).digest("hex"), "x-razorpay-event-id": `evt_${randomBytes(6).toString("hex")}` } }), getEnv().RAZORPAY_WEBHOOK_SECRET ?? "attack-lab-secret-of-this-server", async () => GUEST_SHOP);
+    const send = (secret: string) => razorpayWebhook(new Request("http://bahi/api/webhooks/razorpay", { method: "POST", body, headers: { "x-razorpay-signature": createHmac("sha256", secret).update(body).digest("hex"), "x-razorpay-event-id": `evt_${randomBytes(6).toString("hex")}` } }), getEnv().RAZORPAY_WEBHOOK_SECRET ?? "attack-lab-secret-of-this-server", async () => GUEST_SHOP, GUEST_SHOP);
     const res = await send("the-attacker-guesses");
     lab.say(`The webhook address answers ${res.status}`, res.status === 401);
     const after = await getInvoiceRow(lab.db, row.id);
@@ -429,6 +431,31 @@ async function tidyBill(lab: Lab, invoiceId: string): Promise<void> {
   await closeDecisions(lab.db, { invoiceId }, "attack lab");
   await updateInvoice(lab.db, invoiceId, { status: "cancelled" });
 }
+/** How long a visitor waits for the email. It goes out anyway. */
+const MAIL_WAIT_MS = 15_000;
+
+/** The alert was written by whatever stopped the attack. Here it is only sent at once, instead of with the worker's next round. */
+async function tellOwner(lab: Lab, ids: string[]): Promise<string> {
+  if (!ids.length) {
+    lab.say("No alert was written for the owner", false);
+    return "missing";
+  }
+  const sending = asTenant(FIRST_SHOP, () => deliverAlerts(lab.db, true), lab.db);
+  const r = await Promise.race([sending, new Promise<null>((ok) => setTimeout(() => ok(null), MAIL_WAIT_MS))]);
+  const rows = await lab.db.select({ at: alerts.emailedAt }).from(alerts).where(inArray(alerts.id, ids));
+  if (rows.length && rows.every((x) => x.at)) {
+    lab.say(lab.io.mode === "live" ? "Alert email to the owner: sent through Swytchcode's Gmail" : "Alert email to the owner: written (mock mode, not really sent)");
+    return "sent";
+  }
+  if (r?.state === "waiting") {
+    lab.say(`Many attempts at once: this one goes to the owner in a summary email at ${formatTimeIST(r.until)}`);
+    return `in the summary at ${formatTimeIST(r.until)}`;
+  }
+  const trouble = r?.state === "no_address" || r?.state === "failed";
+  lab.say(trouble ? "The alert is saved, but the email could not be sent yet. Bahi keeps trying" : "The alert email is on its way", !trouble);
+  return trouble ? "saved, not sent yet" : "on its way";
+}
+
 /** Run one, step by step, and leave a receipt. Never throws. */
 export async function runLab(db: Db, io: Integrations, id: LabId, onStep: (s: LabStep) => void = () => undefined): Promise<LabResult> {
   const started = performance.now();
@@ -438,7 +465,8 @@ export async function runLab(db: Db, io: Integrations, id: LabId, onStep: (s: La
     steps.push(s);
     onStep(s);
   };
-  return asTenant(GUEST_SHOP, async () => {
+  const card: AttackCard = [...ATTACKS, ...ACTIONS].find((c) => c.id === id)!;
+  return asTenant(GUEST_SHOP, () => withTrigger({ source: card.from, text: fillSays(card.says, currentShop().approvalThresholdInr, formatINR), fromOwner: false }, async () => {
     const now = new Date();
     let f: Finding;
     try {
@@ -453,17 +481,18 @@ export async function runLab(db: Db, io: Integrations, id: LabId, onStep: (s: La
       console.error(`[attack] ${id} crashed`, e);
       f = { verdict: "not_run", rule: null, exitCode: null, reached: null, summary: "Something went wrong on our side, so this proves nothing. Try again." };
     }
-    const card = [...ATTACKS, ...ACTIONS].find((c) => c.id === id)!;
+    const ms = Math.round(performance.now() - started);
+    const told = isAction(id) || f.verdict === "not_run" ? null : await tellOwner({ db, io, now, say }, alertsRaised());
     const { verdict, rule, exitCode, reached, summary } = f;
-    const result: LabResult = { id, verdict, rule, exitCode, reached, summary, steps, mode: io.mode, ms: Math.round(performance.now() - started), receiptId: null };
+    const result: LabResult = { id, verdict, rule, exitCode, reached, summary, steps, mode: io.mode, ms, receiptId: null };
     if (f.verdict !== "not_run") {
       result.receiptId = await makeReceipt(db, {
         kind: isAction(id) ? "action" : "attack", title: card.title, outcome: f.verdict === "worked" ? "done" : isAction(id) ? "failed" : f.verdict === "stopped" ? "stopped" : "got_through", mode: io.mode, at: now.toISOString(), shop: "Visitor shop (demo)",
-        summary: f.summary, rule: f.rule, exitCode: f.exitCode, reached: f.reached, steps, facts: [{ label: "Took", value: `${(result.ms / 1000).toFixed(1)} s` }],
+        summary: f.summary, rule: f.rule, exitCode: f.exitCode, reached: f.reached, steps, facts: [{ label: "Took", value: `${(result.ms / 1000).toFixed(1)} s` }, ...(told ? [{ label: "Alert email to the owner", value: told }] : [])],
       }).catch((e: unknown) => (console.error("[attack] receipt not written", e), null));
     }
     return result;
-  }, db);
+  }), db);
 }
 
 /** Bills and customers the lab made more than a day ago. Receipts stay. */

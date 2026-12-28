@@ -7,6 +7,7 @@ import { TOOLS, type ToolKey } from "../../swytch/tools";
 import { INTEGRATION_LABEL } from "../../verbs";
 import type { InvoiceStatus } from "../../ledger";
 import type { CallInput, PastCall } from "../../guardrails/policies";
+import { alertStoppedCall } from "../../guardrails/alerts";
 import { stopProblem } from "../../guardrails/stop";
 import { failure, type Outcome } from "../result";
 import { isConnected } from "../../store/connections";
@@ -202,6 +203,7 @@ export async function mockCall<T>(key: ToolKey, ctx: CallCtx | undefined, summar
   await noteCall(def.integration, out.ok ? null : out.error);
   if (!out.ok) {
     const err: ExecError = out.error;
+    await alertStoppedCall(def.id, err, summary);
     if (err.kind === "policy_blocked") emit?.({ type: "policy", callId, decision: "blocked", policyId: err.policyId ?? "unknown", message: err.message, exitCode: err.exitCode ?? null });
     if (err.kind === "approval_required") {
       // Like the live runtime: the approval desk emits the approval events and the eventual result.

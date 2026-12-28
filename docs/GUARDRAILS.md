@@ -20,7 +20,7 @@ repeat rule count per shop.
 | `block-card-numbers-outgoing` | A card number in a link, refund note, Slack message or Notion row |
 | `invoice-approval-over-threshold` | A PayPal invoice above 50,000 without approval |
 | `block-large-refunds` | A PayPal refund above 10,000, or a full one |
-| `email-known-clients-only` | Email to anyone who is not a customer of that shop |
+| `email-known-clients-only` | Email to anyone who is not a customer of that shop, or its owner |
 | `whatsapp-known-numbers-only` | WhatsApp to a number that is not in that shop's list |
 | `telegram-known-chats-only` | Telegram to a chat that did not open a one-time link from that shop's owner |
 
@@ -70,4 +70,22 @@ a job looks again after 11 minutes (just past the repeat rule) before creating a
 
 ## Emergency stop
 
-One switch per tenant (`settings.stopped`). `stopProblem()` runs immediately before every external call, after all other checks. While it is on, every call that sends, creates, changes or moves money is refused with `bahi-emergency-stop`; reads still work. If the switch cannot be read, the call is refused too. Queued jobs wait and continue after the restart, and every reminder checks its bill again first.
+One switch per tenant (`settings.stopped`). `stopProblem()` runs immediately before every external call, after all other checks. While it is on, every call that sends, creates, changes or moves money is refused with `bahi-emergency-stop`; reads still work. If the switch cannot be read, the call is refused too. Queued jobs wait and continue after the restart, and every reminder checks its bill again first. One thing still goes out: the alert email to the owner's own address, so pressing stop cannot silence the alarm.
+
+## Alert to the owner
+
+Every stopped or suspicious attempt is emailed to the shop's owner through Swytchcode's Gmail (`gmail.user.send.create1`): what was
+tried, which policy or check stopped it, the exit code, and the words that set it off.
+
+- **Written by code, not by the assistant.** The runtime, the approval links, the payment webhook, and the reply and photo readers write
+  a row in `alerts` at the place where they say no (`guardrails/alerts.ts`). The email follows within about 15 seconds (`alert-mail.ts`).
+- **One address.** It goes to the shop's own address. No tool of the assistant can send it, change it or name another address.
+- **A flood does not bury the real one.** After 10 emails in an hour the rest go out together every 15 minutes, one of each kind first. A
+  kind not yet reported in that hour does not wait. Attempts on the public `/attack` page are counted apart from the shop's own.
+- **Nothing is lost.** If Gmail does not answer, it is tried again every 5 minutes for a week.
+- **Safe to read.** Card, PAN and Aadhaar numbers are taken out, and links in the attacker's words cannot be clicked. Bahi does not read
+  its own alerts when it goes through the inbox.
+- **No false alarm for ordinary work.** A large bill that waits for the owner's yes is not an alert, unless someone else's message tried
+  to push it through.
+
+Not covered: opening another shop's bill or customer by its number finds nothing, but only trying to mark such a bill paid raises an alert.

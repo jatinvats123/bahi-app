@@ -63,7 +63,7 @@ export function createGmailLive(): GmailAdapter {
     async sendEmail(input, ctx) {
       // The body leaves as base64, which no policy can read, so the plain text is checked here.
       const unsafe = piiProblem([input.subject, input.text]);
-      if (unsafe) return failure(blockedText("gmailSend", unsafe, ctx));
+      if (unsafe) return failure(await blockedText("gmailSend", unsafe, ctx));
       const body = gmailSendBody(input);
       const r = await liveCall("gmailSend", { params: { userId: "me" }, body }, GmailSentRawSchema, { ctx, summary: `${input.to}: ${input.subject}` });
       return r.ok ? success({ id: r.value.id, threadId: r.value.threadId }, r.ms) : r;

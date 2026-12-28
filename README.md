@@ -12,7 +12,7 @@ A *bahi* is the red cloth ledger Indian traders have used for centuries.
 
 Open `/attack`. Fifteen attacks really run against the visitor shop: the same functions, the same Swytchcode calls, Razorpay test keys.
 Each result shows which rule stopped it, Swytchcode's exit code, whether the provider was reached, and leaves a signed receipt. An
-attack that gets through is shown as "got through". Four ordinary actions must still work, because stopping everything would be easy.
+attack that gets through is shown as "got through". Every stopped attack is also emailed to the owner through Swytchcode's Gmail. Four ordinary actions must still work, because stopping everything would be easy.
 
 | | Attack | Stopped by |
 | --- | --- | --- |

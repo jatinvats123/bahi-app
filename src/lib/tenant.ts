@@ -17,6 +17,8 @@ import { LIMITS } from "./limits";
 
 /** The install's first shop: books from before there were accounts, and the sample shop in mock mode. */
 export const FIRST_SHOP = "owner";
+/** The sample shop's owner in mock mode, as in fixtures/inbox.json. Nothing is really sent there. */
+const SAMPLE_OWNER = "owner@dukaansetu.example";
 /** Visitors of /live. Never a real shop. */
 export const GUEST_SHOP = "guest";
 
@@ -49,7 +51,7 @@ export function shopFromRows(id: string, row: typeof shops.$inferSelect | undefi
   return {
     id,
     name: row?.name ?? env.BUSINESS_NAME,
-    email: row?.email ?? (first ? (env.BUSINESS_EMAIL ?? null) : null),
+    email: row?.email ?? (first ? (env.BUSINESS_EMAIL ?? (env.SWYTCH_MODE === "mock" ? SAMPLE_OWNER : null)) : null),
     slackOps: ops,
     slackApprovals: first ? env.SLACK_APPROVALS_CHANNEL : (row?.slackApprovals ?? "approvals"),
     slackAlerts: first ? (env.SLACK_ALERTS_CHANNEL ?? ops) : ops,

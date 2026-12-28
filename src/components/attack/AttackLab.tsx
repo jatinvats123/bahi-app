@@ -173,7 +173,7 @@ export function AttackLab({ attacks, actions, live, on }: { attacks: AttackCard[
               {all ? "Running all" : "Run all 19"}
             </Button>
             <p className="mt-3 text-[13px] text-ink-soft">
-              {!on ? "The lab is switched off on this server." : live ? "Razorpay test keys. No real money moves and nobody gets a message." : "This server has no accounts connected, so the providers are stand-ins. The rules are the same."}
+              {!on ? "The lab is switched off on this server." : live ? "Razorpay test keys, so no real money moves. Every stopped attack is emailed to the owner of this server." : "This server has no accounts connected, so the providers are stand-ins. The rules are the same."}
             </p>
           </div>
         </aside>

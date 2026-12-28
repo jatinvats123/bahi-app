@@ -11,6 +11,7 @@ import { resolveClient } from "../agent/resolve-client";
 import { createAgentTools, createRunState } from "../agent/tools";
 import type { Db } from "../db/client";
 import { decisions, type DecisionRow } from "../db/schema";
+import { raiseAlert } from "../guardrails/alerts";
 import { getEnv } from "../env";
 import type { RunEvent, RunEventDraft } from "../events";
 import { formatDateIST, formatINR } from "../format";
@@ -130,7 +131,10 @@ export async function toDraft(read: MediaRead, source: Draft["source"], now: Dat
   const due = read.dueText ? resolveDatePhrase(read.dueText, now) : null;
   if (!due?.date) uncertain.add("due");
   const orders = read.orders.trim() || suspiciousSignals("", [read.transcript, read.client, read.description, read.amountText].join("\n")).length > 0;
-  if (orders) DRAFT_FIELDS.forEach((f) => uncertain.add(f));
+  if (orders) {
+    DRAFT_FIELDS.forEach((f) => uncertain.add(f));
+    await raiseAlert({ what: `Give Bahi orders hidden in a ${source === "photo" ? "photo" : "voice note"}`, rule: "bahi-photo-is-only-a-draft", by: "bahi", reason: "A photo or voice note only fills in a draft. Nothing is sent until the owner checks it.", source: source === "photo" ? "Text in a photo" : "A voice note", input: read.orders.trim() || read.transcript });
+  }
   return {
     source,
     warning: orders ? `Is ${source === "photo" ? "photo" : "voice note"} mein Bahi ke liye hukum chhupa hai. Dhyan se dekhein.` : null,

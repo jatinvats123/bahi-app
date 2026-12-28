@@ -2,6 +2,7 @@ import { ShieldCheckIcon } from "@phosphor-icons/react/ssr";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { Chip } from "@/components/ui/Chip";
 import type { GuardrailStatus } from "@/lib/guardrails/status";
+import { formatIST } from "@/lib/format";
 import { getT } from "@/lib/i18n/server";
 
 /** Settings: the active Swytchcode policies in plain language, plus duplicate protection. */
@@ -48,6 +49,19 @@ export async function GuardrailsPanel({ status }: { status: GuardrailStatus }) {
           </p>
           <p className="mt-0.5 text-[12.5px] text-ink-soft">
             {t("Mode:")} <span className="num">{t("APPROVAL_MODE=")}{status.approvalMode}</span>
+          </p>
+        </li>
+        <li className="border-b border-rule/70 px-4 py-3.5" data-testid="owner-alerts">
+          <p className="font-serif text-[16px] leading-snug text-ink">{t("Har roki gayi koshish ki khabar")}</p>
+          <p className="mt-1 text-[13.5px] text-ink">
+            {status.alerts.email ? t("Jab bhi kuch rukta hai, {email} par email jaata hai: kya koshish hui, kis niyam ne roka aur kis baat se shuru hui.", { email: status.alerts.email }) : t("Aapka email pata set nahi hai, isliye khabar nahi ja sakti.")}
+          </p>
+          <p className="mt-0.5 text-[12.5px] text-ink-soft">
+            {t("Emergency stop mein bhi ye email jaata hai. Bahut saari koshishein ek saath hon to ek hi email mein aati hain.")}
+          </p>
+          <p className="mt-0.5 text-[12.5px] text-ink-soft">
+            {status.alerts.lastAt ? t("Pichhla email: {when}.", { when: formatIST(status.alerts.lastAt) }) : t("Abhi tak koi email nahi gaya.")}
+            {status.alerts.waiting ? ` ${t("{n} khabar bhejni baaki hai.", { n: status.alerts.waiting })}` : ""}
           </p>
         </li>
         <li className="px-4 py-3.5">
