@@ -15,7 +15,7 @@ export interface Understood {
   money: boolean;
   action: VoiceAction | null;
   amountInr: number | null;
-  /** Resolved client name, "sabke" for "everyone", or null. */
+  /** Resolved client name, "everyone", or null. */
   client: string | null;
   /** Above the approval threshold: the invoice will wait for the owner's approval. */
   needsApproval: boolean;
@@ -38,7 +38,7 @@ export function understandCommand(text: string, clients: readonly ClientName[], 
   const amountInr = extractAmounts(text)[0] ?? null;
 
   let client: string | null = null;
-  if (/\bsab(ke|ko|hi|ka|ki)?\b|\bsabhi\b|\beveryone\b|\ball\b/.test(t)) client = "sabke";
+  if (/\bsab(ke|ko|hi|ka|ki)?\b|\bsabhi\b|\beveryone\b|\ball\b/.test(t)) client = "everyone";
   else {
     const r = resolveClient(clients, text);
     if (r.status === "matched") client = r.client.name;
@@ -48,7 +48,7 @@ export function understandCommand(text: string, clients: readonly ClientName[], 
   const needsApproval = action === "invoice" && amountInr !== null && amountInr > approvalThresholdInr;
   const parts: string[] = [];
   if (amountInr !== null) parts.push(formatINR(amountInr));
-  if (client) parts.push(client === "sabke" ? "Sabke" : client);
+  if (client) parts.push(client === "everyone" ? "Everyone" : client);
   if (action) parts.push(ACTION_LABEL[action]);
   return { money, action, amountInr, client, needsApproval, parts };
 }

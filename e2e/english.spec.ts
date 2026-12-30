@@ -1,17 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { sendCommand, watchConsole } from "./helpers";
 
-/** What someone sees who never chose a language: English, also in the sentences Bahi writes itself. */
-const HINDI = /\b(hai|hain|nahi|mein|kar(?:o|ein|ke)|aap(?:ki|ke|ko|ka)?|bhej\w*|wad[ae]|abhi|ka|ki|ke|ko)\b/i;
-
-test.beforeEach(async ({ context }) => context.clearCookies({ name: "bahi-lang" }));
+/** Every page is in English, also the sentences Bahi writes itself and the commands in the history. */
+const HINDI = /\b(aur|aaj|kal|namaste|gaya|diya|karo|batao|yaad|hisaab|dukaan|hinglish|hai|hain|nahi|mein|kar(?:o|ein|ke)|aap(?:ki|ke|ko|ka)?|bhej\w*|wad[ae]|abhi|ka|ki|ke|ko)\b/i;
 
 test("every page is in English by default", async ({ page }) => {
-  for (const path of ["/", "/ledger", "/activity", "/trust", "/settings", "/status"]) {
+  for (const path of ["/", "/live", "/attack", "/pricing", "/login", "/ledger", "/activity", "/activity?tab=audit", "/trust", "/settings", "/status"]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
-    // Visible text only; the tagline and the owner's own words, in quotes, stay as they are.
-    const text = (await page.locator("body").innerText()).split("\n").filter((l) => l.trim() && !/Bol ke business|^“/.test(l));
+      const text = (await page.locator("body").innerText()).split("\n").filter((l) => l.trim());
     expect(text.filter((l) => HINDI.test(l)), path).toEqual([]);
   }
 });

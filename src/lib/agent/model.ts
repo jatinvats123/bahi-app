@@ -131,14 +131,14 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 
 function switchMessage(from: ModelCandidate, to: ModelCandidate, reason: FailureReason): string {
   const why =
-    reason === "rate_limit" || reason === "server" ? "busy hai"
-    : reason === "timeout" ? "der laga raha hai"
-    : reason === "auth" ? "ki key kaam nahi kar rahi"
-    : reason === "network" ? "tak pahunch nahi paaye"
-    : "ne jawab nahi diya";
+    reason === "rate_limit" || reason === "server" ? "is busy"
+    : reason === "timeout" ? "is slow"
+    : reason === "auth" ? "did not accept its key"
+    : reason === "network" ? "could not be reached"
+    : "did not answer";
   const provider = from.label.split(" ")[0] ?? from.label;
-  if (to.backupKey) return `${provider} ${why}, backup key se dobara koshish.`;
-  return `${provider} ${why}, backup model (${to.label}) use kar rahe hain.`;
+  if (to.backupKey) return `${provider} ${why}, trying again with the backup key.`;
+  return `${provider} ${why}, using the backup model (${to.label}).`;
 }
 
 /** Abort when either the caller aborts or our per-call timeout fires. */

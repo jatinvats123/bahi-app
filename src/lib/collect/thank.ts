@@ -42,7 +42,7 @@ export async function sendReceipt(db: Db, io: Integrations, job: { invoiceId: st
     prefer: (await memories(db, dayKey(now))).get(bill.customer.id)?.channel ?? undefined,
     subject: `Payment received: ${formatINR(amountInr)} (${bill.inv.id})`,
     text: messageText("receipt", bill.customer.language, { name: to.name, business: currentShop().name, amountInr, work: bill.inv.description, invoiceId: bill.inv.id, dueOn: bill.inv.dueOn, payUrl: null, receiptUrl: url }),
-    button: { text: { hinglish: "Raseed dekhein", english: "See the receipt", hindi: "रसीद देखें" }[bill.customer.language], url },
+    button: { text: { hinglish: "See the receipt", english: "See the receipt", hindi: "रसीद देखें" }[bill.customer.language], url },
     template: { "1": to.name, "2": formatINR(amountInr), "3": bill.inv.id, "4": url }, templateSid: sid,
   }, now);
   await recordAction(db, { customerId: bill.customer.id, invoiceId: bill.inv.id }, { what: `Raseed bheji: ${bill.customer.name}, ${formatINR(amountInr)}`, trigger: "Payment aaya", rule: "Har pakke payment par ek raseed", result: `${sent.how} se bheji` });

@@ -53,8 +53,8 @@ describe("IST formatting", () => {
 
   it("labels days relative to now", () => {
     const now = "2026-09-26T08:44:07Z";
-    expect(dayLabelIST("2026-09-26T01:00:00Z", now)).toBe("Aaj");
-    expect(dayLabelIST("2026-09-25T10:00:00Z", now)).toBe("Kal");
+    expect(dayLabelIST("2026-09-26T01:00:00Z", now)).toBe("Today");
+    expect(dayLabelIST("2026-09-25T10:00:00Z", now)).toBe("Yesterday");
     expect(dayLabelIST("2026-09-20T10:00:00Z", now)).toBe("20 Sep");
   });
 });

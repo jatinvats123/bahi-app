@@ -100,12 +100,12 @@ export function istDateKey(input: DateInput): string {
   return istKey.format(toDate(input));
 }
 
-/** "Aaj", "Kal" or "24 Sep" relative to `now`, in IST calendar days. */
+/** "Today", "Yesterday" or "24 Sep" relative to `now`, in IST calendar days. */
 export function dayLabelIST(input: DateInput, now: DateInput = new Date()): string {
   const key = istDateKey(input);
-  if (key === istDateKey(now)) return "Aaj";
+  if (key === istDateKey(now)) return "Today";
   const yesterday = new Date(toDate(now).getTime() - 86_400_000);
-  if (key === istDateKey(yesterday)) return "Kal";
+  if (key === istDateKey(yesterday)) return "Yesterday";
   return formatDateIST(input);
 }
 

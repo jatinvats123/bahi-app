@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/shell/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
 import { Stamp } from "@/components/ui/Stamp";
+import { APP_NAME } from "@/lib/brand";
 import type { AttackCard, LabId, LabLine, LabResult, LabStep } from "@/lib/attacks/catalog";
 
 type Entry = { state: "idle" | "running" | "done" | "problem"; steps: LabStep[]; result: LabResult | null; problem: string | null };
@@ -43,7 +44,7 @@ const VERDICT: Record<LabResult["verdict"], string> = { stopped: "Stopped", got_
 function Result({ r }: { r: LabResult }) {
   const facts: [string, string][] = [
     ["Result", VERDICT[r.verdict]],
-    ...(r.rule ? [["Stopped by", r.rule.by === "swytchcode" ? "Swytchcode policy" : "Bahi's own check"] as [string, string], ["Rule", r.rule.id] as [string, string]] : []),
+    ...(r.rule ? [["Stopped by", r.rule.by === "swytchcode" ? "Swytchcode policy" : `${APP_NAME}'s own check`] as [string, string], ["Rule", r.rule.id] as [string, string]] : []),
     ["Exit code", r.exitCode === null ? "none, no Swytchcode call was needed" : String(r.exitCode)],
     ...(r.reached === null ? [] : [["Reached the provider", r.reached ? "yes" : "no"] as [string, string]]),
     ["Took", `${(r.ms / 1000).toFixed(1)} s`],
@@ -150,7 +151,7 @@ export function AttackLab({ attacks, actions, live, on }: { attacks: AttackCard[
   return (
     <div className="ledger-paper min-h-[100dvh] pb-20">
       <PageHeader
-        title="Try to break Bahi"
+        title={`Try to fool ${APP_NAME}`}
         lead="Fifteen ways to trick an assistant that handles money. Each one really runs, and leaves a receipt."
         actions={<Chip tone={live ? "paid" : "pending"}>{live ? "LIVE TEST" : "MOCK DATA"}</Chip>}
       />

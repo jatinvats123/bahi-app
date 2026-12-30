@@ -31,5 +31,5 @@ export const POST = shopWrite(Body, async ({ id, phone, ...c }) => {
   const customer = id ? await updateClient(db, id, input).then((ok) => (ok ? id : null)) : (await addClient(db, input)).id;
   if (!customer) return { ok: false, message: "Ye customer nahi mila." };
   await syncPolicies(db);
-  return { ok: true, message: id ? "Badal diya." : `${c.name} jod diya.`, id: customer };
+  return { ok: true, message: id ? "Badal diya." : `${c.name} added.`, id: customer };
 });

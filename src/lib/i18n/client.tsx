@@ -3,7 +3,7 @@
 import { createContext, Fragment, useContext, useMemo, type ReactNode } from "react";
 import { translator, type Dictionary, type Lang, type Translate } from "./core";
 
-const Ctx = createContext<{ lang: Lang; t: Translate }>({ lang: "hinglish", t: translator({}) });
+const Ctx = createContext<{ lang: Lang; t: Translate }>({ lang: "en", t: translator({}) });
 
 /** The layout passes only the chosen language's texts to the browser. */
 export function LanguageProvider({ lang, dict, said, children }: { lang: Lang; dict: Dictionary; said?: Dictionary; children: ReactNode }) {

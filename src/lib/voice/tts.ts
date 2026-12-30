@@ -1,6 +1,6 @@
 /**
  * Choosing a speechSynthesis voice and preparing text for it. Pure, so it is unit tested with
- * fake voice lists. Bahi's replies are Hinglish in Latin script, which an Indian English voice
+ * fake voice lists. Bahi's replies are English with Indian names and amounts, which an Indian English voice
  * reads most naturally, so en-IN wins for Latin text whatever the recognition language is;
  * Devanagari text goes to a Hindi voice.
  */
@@ -36,10 +36,10 @@ export function pickVoice<V extends VoiceLike>(voices: readonly V[], chosen: str
   return voices.find((v) => norm(v.lang).startsWith("en")) ?? voices.find((v) => v.default) ?? voices[0] ?? null;
 }
 
-/** "₹1,85,000" reads as "1,85,000 rupaye"; invoice ids and markdown stay out of the voice. */
+/** "₹1,85,000" reads as "1,85,000 rupees"; invoice ids and markdown stay out of the voice. */
 export function speakable(text: string): string {
   return text
-    .replace(/(?:₹|\bRs\.?\s?)\s?([\d,]+(?:\.\d+)?)/g, "$1 rupaye")
+    .replace(/(?:₹|\bRs\.?\s?)\s?([\d,]+(?:\.\d+)?)/g, "$1 rupees")
     .replace(/\bINV2(?:-[A-Z0-9]{4}){4}\b/g, "invoice")
     .replace(/[*_`#]/g, "")
     .replace(/\s+/g, " ")

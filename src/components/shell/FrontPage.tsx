@@ -12,7 +12,7 @@ export function FrontPage({ children, wide = false }: { children: ReactNode; wid
       <div className="bahi-cloth flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-5 py-4 lg:flex-col lg:items-start lg:px-10 lg:py-12">
         <div>
           <Wordmark size="lg" />
-          <p className="mt-2 font-serif text-[14px] text-cloth-ink-soft italic max-lg:hidden">{TAGLINE}</p>
+          <p className="mt-2 font-serif text-[14px] text-cloth-ink-soft max-lg:hidden">{TAGLINE}</p>
         </div>
         <LanguagePicker onCloth />
       </div>

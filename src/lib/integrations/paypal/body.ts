@@ -24,7 +24,7 @@ export function invoiceCreateBody(input: CreateInvoiceInput, opts: InvoiceBodyOp
       invoice_date: input.issueDate ?? istDateKey(today),
       payment_term: { term_type: "DUE_ON_DATE_SPECIFIED", due_date: input.dueDate ?? istDateKey(new Date(today.getTime() + 15 * DAY_MS)) },
       ...(input.intentKey ? { reference: input.intentKey } : {}),
-      note: input.note ?? `${opts.businessName} ki taraf se. Shukriya!`,
+      note: input.note ?? `From ${opts.businessName}. Thank you!`,
       // Merchant-only memo: the owner's approval stamp for invoices above the threshold.
       ...(input.approvalMemo ? { memo: input.approvalMemo } : {}),
     },

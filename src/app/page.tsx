@@ -1,9 +1,11 @@
 import { CommandView } from "@/components/command/CommandView";
-import { shopPage } from "@/lib/auth/session";
+import { getSignedIn, shopPage } from "@/lib/auth/session";
+import { Landing } from "@/components/landing/Landing";
 import { getPublicConfig } from "@/lib/config";
 import { listClients } from "@/lib/store/customers";
 
-export default function CommandPage() {
+export default async function CommandPage() {
+  if (!(await getSignedIn())) return <Landing />;
   return shopPage(async (me) => {
     const config = getPublicConfig();
     // Names and aliases only: the browser resolves spoken client names for the confirm strip, never sees emails.

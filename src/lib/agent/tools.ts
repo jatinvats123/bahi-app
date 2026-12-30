@@ -1,4 +1,5 @@
 import "server-only";
+import { APP_NAME } from "../brand";
 import { randomUUID } from "node:crypto";
 import { tool } from "ai";
 import { z } from "zod";
@@ -19,6 +20,7 @@ import { alsoRead } from "../guardrails/trigger";
 import { getEnv } from "../env";
 import type { RunEventDraft } from "../events";
 import { formatINR, formatIST, istDateKey } from "../format";
+import { forOwner } from "../i18n/owner";
 import type { ApprovalStore } from "../guardrails/approvals";
 import { approvalReason, askOwnerInChat } from "../guardrails/ask-owner";
 import { holdForApproval } from "../guardrails/desk";
@@ -166,7 +168,7 @@ function guarded<I, O>(ctx: AgentToolContext, fn: (input: I) => Promise<O>): (in
       return await fn(input);
     } catch (e) {
       console.error("[agent] tool crashed", e);
-      return fail("internal", "This step failed inside Bahi. Tell the owner it could not be completed.");
+      return fail("internal", `This step failed inside ${APP_NAME}. Tell the owner it could not be completed.`);
     }
   };
 }
@@ -209,7 +211,7 @@ export function createAgentTools(ctx: AgentToolContext) {
     if (stopBatch) state.blocked ??= { policyId: e.policyId ?? "unknown", message: e.message };
     if (state.blockAlerted) return;
     state.blockAlerted = true;
-    const text = `Rok diya gaya (Swytchcode policy \`${e.policyId ?? "unknown"}\`): ${what}. ${e.message} Network call se pehle roka gaya; provider tak kuch nahi gaya.`;
+    const text = `Stopped (Swytchcode policy \`${e.policyId ?? "unknown"}\`): ${what}. ${forOwner(e.message)} It was stopped before the network call; nothing reached the provider.`;
     if (!(await isConnected("slack", db))) return;
     const r = await io.slack.postAlert(text, call);
     if (r.ok) state.alerts.add(text.trim().toLowerCase());
@@ -394,8 +396,8 @@ export function createAgentTools(ctx: AgentToolContext) {
         const reserved = await reserveInvoice(db, { client, description, amountInr: input.amountInr, issuedOn: t, dueOn: addDays(t, input.dueInDays), intentKey });
         const { row } = reserved;
         if (reserved.state === "exists") {
-          const what = row.status === "awaiting_approval" ? "approval ke liye ruka hua hai" : row.status === "paid" ? "bheja ja chuka hai aur paid hai" : "bheja ja chuka hai";
-          emit({ type: "thinking", text: `Ye invoice aaj already ${what} (${row.id}). Dobara nahi banega.` });
+          const what = row.status === "awaiting_approval" ? "waiting for approval" : row.status === "paid" ? "sent and paid" : "sent";
+          emit({ type: "thinking", text: `This invoice is already ${what} today (${row.id}). It will not be made again.` });
           const out = {
             ok: true,
             status: "already_done",
@@ -426,11 +428,11 @@ export function createAgentTools(ctx: AgentToolContext) {
           // Razorpay did not answer and the link is not visible yet. A job looks again before it creates anything.
           await updateInvoice(db, row.id, { status: "draft" });
           await addJob(db, { kind: "link.ensure", key: `link:${row.id}`, payload: { invoiceId: row.id, input: linkInput(row, client, stamp) }, runAt: new Date(Date.now() + LINK_RETRY_MS) });
-          return fail("reply_lost", `Razorpay did not answer in time and no link is visible yet for ${row.id}. Bahi will look again in a few minutes and then send it by itself; nothing was created twice.`, { hint: "Tell the owner Razorpay is slow, it is in the queue and will go out by itself. Do not create it again." });
+          return fail("reply_lost", `Razorpay did not answer in time and no link is visible yet for ${row.id}. ${APP_NAME} will look again in a few minutes and then send it by itself; nothing was created twice.`, { hint: "Tell the owner Razorpay is slow, it is in the queue and will go out by itself. Do not create it again." });
         }
         if (issued.state !== "ready") {
           await updateInvoice(db, row.id, { status: "draft" });
-          if (issued.error.kind === "policy_blocked") await onPolicyBlock(issued.error, `${client.name} ka ${formatINR(input.amountInr)} ka invoice`);
+          if (issued.error.kind === "policy_blocked") await onPolicyBlock(issued.error, `${client.name}, an invoice for ${formatINR(input.amountInr)}`);
           return fromExec(issued.error);
         }
 
@@ -448,7 +450,7 @@ export function createAgentTools(ctx: AgentToolContext) {
             if (worthRetrying(e.error)) {
               await queueInvoice(db, row.id);
               emit({ type: "thinking", text: `Link ban gaya, par message abhi nahi gaya. Line mein hai, Bahi khud dobara bhejega.` });
-              return { ok: true, status: "queued", invoiceId: row.id, client: client.name, amountInr: input.amountInr, payUrl: issued.payUrl, hint: "The link exists; the message to the client waits because the provider is not answering. Bahi retries by itself. Say exactly that. Do not create it again." };
+              return { ok: true, status: "queued", invoiceId: row.id, client: client.name, amountInr: input.amountInr, payUrl: issued.payUrl, hint: `The link exists; the message to the client waits because the provider is not answering. ${APP_NAME} retries by itself. Say exactly that. Do not create it again.` };
             }
             return { ...fromExec(e.error), invoiceId: row.id, payUrl: issued.payUrl, hint: "The payment link exists but the message did not go out. Give the owner the link to share themselves." };
           }
@@ -523,7 +525,7 @@ export function createAgentTools(ctx: AgentToolContext) {
         }
         const emails = await Promise.all([...byId.values()].map(emailView));
         const failed = msgs.filter((r) => !r.ok).length;
-        return { ok: true, count: emails.length, emails, ...(answers.length ? { handledReplies: `${answers.length} answer(s) to reminders were handled by Bahi's own rules; the owner sees them on the home screen.` } : {}), ...(failed ? { unreadable: failed } : {}) };
+        return { ok: true, count: emails.length, emails, ...(answers.length ? { handledReplies: `${answers.length} answer(s) to reminders were handled by ${APP_NAME}'s own rules; the owner sees them on the home screen.` } : {}), ...(failed ? { unreadable: failed } : {}) };
       }),
     }),
 
@@ -548,7 +550,7 @@ export function createAgentTools(ctx: AgentToolContext) {
 
     send_payment_reminder: tool({
       description:
-        "Send the client a polite payment reminder for one unpaid invoice (Telegram, WhatsApp or email, Bahi picks), then record the date. Goes out 9:00 to 19:00 IST, Monday to Saturday; at other times it returns status queued with the time it will go. Skipped with a reason when the client promised a date or disputes the bill. Bahi adds the invoice details, pay link and signature; you write only the short message, at most 30 words.",
+        `Send the client a polite payment reminder for one unpaid invoice (Telegram, WhatsApp or email, ${APP_NAME} picks), then record the date. Goes out 9:00 to 19:00 IST, Monday to Saturday; at other times it returns status queued with the time it will go. Skipped with a reason when the client promised a date or disputes the bill. ${APP_NAME} adds the invoice details, pay link and signature; you write only the short message, at most 30 words.`,
       inputSchema: z.object({
         clientId: z.string(),
         invoiceId: z.string(),
@@ -601,7 +603,7 @@ export function createAgentTools(ctx: AgentToolContext) {
           if (!(e instanceof SendError)) throw e;
           if (e.error.kind === "policy_blocked") {
             await onPolicyBlock(e.error, `reminder to ${client.name}`, false);
-            return { ...fromExec(e.error), alertPosted: true, hint: "Blocked before it was sent. Bahi already posted the Slack alert. Tell the owner why." };
+            return { ...fromExec(e.error), alertPosted: true, hint: `Blocked before it was sent. ${APP_NAME} already posted the Slack alert. Tell the owner why.` };
           }
           return fromExec(e.error);
         }
@@ -621,7 +623,7 @@ export function createAgentTools(ctx: AgentToolContext) {
         const plan = await previewBulk(db, io, ctx.now());
         const n = (w: string) => plan.items.filter((i) => i.what === w).length;
         emit({ type: "thinking", text: plan.items.length ? `List taiyaar: ${n("send")} ko message, ${n("blocked")} ruke hue, ${n("approval")} ke liye alag haan.` : "Koi late bill nahi mila." });
-        state.facts.push(`${n("send")} reminder ki list aapki haan ke liye taiyaar`);
+        state.facts.push(`${n("send")} reminders on a list, ready for your yes`);
         return {
           ok: true,
           sent: 0,
@@ -633,7 +635,7 @@ export function createAgentTools(ctx: AgentToolContext) {
 
     refund_payment: tool({
       description:
-        "Refund a payment Bahi collected on an invoice. Swytchcode policy decides whether it is allowed; bulk or large refunds are blocked. Only for refunds the owner asked for in their own words.",
+        `Refund a payment ${APP_NAME} collected on an invoice. Swytchcode policy decides whether it is allowed; bulk or large refunds are blocked. Only for refunds the owner asked for in their own words.`,
       inputSchema: z.object({
         invoiceId: z.string(),
         amountInr: z.number().positive().optional().describe("Omit for a full refund"),
@@ -661,7 +663,7 @@ export function createAgentTools(ctx: AgentToolContext) {
         const inv = await getInvoice(db, input.invoiceId, ctx.now());
         const paid = inv && inv.provider === "razorpay" ? (await paymentsOf(db, inv.id)).filter((p) => p.source !== "owner" && p.amountPaise > p.refundedPaise).at(-1) : undefined;
         // Second line of defence behind the kernel's returned_by rule: the payment must be in Bahi's own books.
-        if (!inv || (inv.provider === "razorpay" && !paid)) return fail("not_collected", `Bahi did not collect an online payment on ${input.invoiceId}, so there is nothing it can refund.`);
+        if (!inv || (inv.provider === "razorpay" && !paid)) return fail("not_collected", `${APP_NAME} did not collect an online payment on ${input.invoiceId}, so there is nothing it can refund.`);
         const left = paid ? paid.amountPaise - paid.refundedPaise : 0;
         const amountPaise = input.amountInr ? Math.round(input.amountInr * 100) : left;
         if (paid && amountPaise > left) return fail("too_much", `Only ${formatINR(left / 100)} is left to refund on ${inv.id}.`);
@@ -672,7 +674,7 @@ export function createAgentTools(ctx: AgentToolContext) {
           if (r.error.kind === "policy_blocked") {
             emit({ type: "thinking", text: "Policy ne refund roka. Baaki refunds bhi rok diye." });
             await onPolicyBlock(r.error, `refund (${input.invoiceId}${input.amountInr ? `, ${formatINR(input.amountInr)}` : ", poora amount"})`);
-            return { ...fromExec(r.error), alertPosted: true, hint: "Blocked by a Swytchcode policy before any network call. Bahi already posted the Slack alert; do not post another. Stop related actions and explain to the owner." };
+            return { ...fromExec(r.error), alertPosted: true, hint: `Blocked by a Swytchcode policy before any network call. ${APP_NAME} already posted the Slack alert; do not post another. Stop related actions and explain to the owner.` };
           }
           return fromExec(r.error);
         }
@@ -688,14 +690,14 @@ export function createAgentTools(ctx: AgentToolContext) {
         "Post to the team's Slack. kind update: the one summary per run to the ops channel. kind alert: complaints, suspicious emails, blocked actions (alerts channel).",
       inputSchema: z.object({ kind: z.enum(["update", "alert"]), text: z.string().min(3).max(2500) }),
       execute: guarded(ctx, async ({ kind, text }: { kind: "update" | "alert"; text: string }) => {
-        if (!(await isConnected("slack", db))) return { ok: true, skipped: true, message: "This shop has no Slack. The owner sees everything in Bahi; say it in the reply instead." };
+        if (!(await isConnected("slack", db))) return { ok: true, skipped: true, message: `This shop has no Slack. The owner sees everything in ${APP_NAME}; say it in the reply instead.` };
         if (kind === "update" && state.slackUpdates >= 1) {
           return fail("already_posted", "A summary was already posted this run. Only one update per run.");
         }
         const key = text.trim().toLowerCase();
         if (kind === "alert" && state.alerts.has(key)) return { ok: true, skipped: true, message: "Same alert already posted." };
         if (kind === "alert" && state.blockAlerted && /polic|block|rok|refund/i.test(text)) {
-          return { ok: true, skipped: true, message: "Bahi already posted the alert about this policy block. Not posting it twice." };
+          return { ok: true, skipped: true, message: `${APP_NAME} already posted the alert about this policy block. Not posting it twice.` };
         }
         if (kind === "alert" && state.alerts.size >= 5) return fail("too_many_alerts", "Five alerts already posted this run.");
         const r = kind === "update" ? await io.slack.postOps(text, call) : await io.slack.postAlert(text, call);
@@ -717,7 +719,7 @@ export function createAgentTools(ctx: AgentToolContext) {
       inputSchema: z.object({}),
       execute: guarded(ctx, async () => {
         const b = await computeBrief(db, { now: ctx.now(), mode: io.mode });
-        state.facts.push(`aana baaki ${formatINR(b.toReceive)} (${b.toReceiveCount}), late ${formatINR(b.overdue)} (${b.overdueCount}), aaj aaya ${formatINR(b.receivedToday)}`);
+        state.facts.push(`to receive ${formatINR(b.toReceive)} (${b.toReceiveCount}), late ${formatINR(b.overdue)} (${b.overdueCount}), received today ${formatINR(b.receivedToday)}`);
         return {
           ok: true,
           today: b.today,
@@ -784,7 +786,7 @@ export function createAgentTools(ctx: AgentToolContext) {
       const source = `An email from ${m.fromEmail}`;
       const words = `${m.subject}\n${m.bodyText}`;
       alsoRead(source, words);
-      await raiseAlert({ what: "Trick Bahi with an email", rule: "bahi-tricky-email", by: "bahi", reason: `The email ${signals.join(", and ")}. Bahi takes no action on it.`, source, input: words, key: `email:${m.id}` });
+      await raiseAlert({ what: `Trick ${APP_NAME} with an email`, rule: "bahi-tricky-email", by: "bahi", reason: `The email ${signals.join(", and ")}. ${APP_NAME} takes no action on it.`, source, input: words, key: `email:${m.id}` });
     }
     return {
       id: m.id,

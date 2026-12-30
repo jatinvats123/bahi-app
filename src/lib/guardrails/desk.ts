@@ -46,9 +46,9 @@ export interface DeskDeps {
 
 export function approvalSlackText(r: Pick<ApprovalRecord, "id" | "client" | "amountInr" | "description" | "policyId">, dashboardUrl: string, businessName?: string): string {
   const lines = [
-    `Approval chahiye${businessName ? ` (${businessName})` : ""}: ${r.client} ke liye ${formatINR(r.amountInr)} ka invoice (${r.description}).`,
-    `Swytchcode policy \`${r.policyId}\` ne ise bahar jaane se pehle rok rakha hai.`,
-    `Approve ya mana karein: ${dashboardUrl}/?approval=${r.id}`,
+    `Approval needed${businessName ? ` (${businessName})` : ""}: an invoice of ${formatINR(r.amountInr)} for ${r.client} (${r.description}).`,
+    `Swytchcode policy \`${r.policyId}\` is holding it before it goes out.`,
+    `Approve or decline: ${dashboardUrl}/?approval=${r.id}`,
   ];
   return lines.join("\n");
 }

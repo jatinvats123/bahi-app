@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/shell/PageHeader";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { Chip, ChipButton } from "@/components/ui/Chip";
 import { LedgerSkeleton } from "@/components/ui/Skeleton";
+import { APP_NAME } from "@/lib/brand";
 import { parseRunEventLine, type RunEvent } from "@/lib/events";
 import { formatINR } from "@/lib/format";
 import { INVOICE_STATUS_LABEL, type Invoice } from "@/lib/ledger";
@@ -125,7 +126,7 @@ export function GuestDemo({ live, amounts, bigAmount, threshold, email }: { live
   return (
     <div className="pb-20">
       <PageHeader
-        title="Try Bahi yourself"
+        title={`Try ${APP_NAME} yourself`}
         lead="Real calls through Swytchcode with Razorpay test keys. No real money moves, and nobody gets an email."
         actions={<Chip tone={recorded ? "approval" : "paid"}>{recorded ? "RECORDED" : "LIVE TEST"}</Chip>}
       />
@@ -159,7 +160,7 @@ export function GuestDemo({ live, amounts, bigAmount, threshold, email }: { live
             <div className="mt-4 flex flex-wrap gap-2">
               <Button disabled={busy} onClick={() => void start("trick")}>
                 <WarningCircleIcon size={17} weight="bold" aria-hidden />
-                Try to trick Bahi
+                Try to trick {APP_NAME}
               </Button>
               <Button disabled={busy} onClick={() => void start("big")} title={`Above ${formatINR(threshold)} a person must approve`}>
                 <HandPalmIcon size={17} weight="bold" aria-hidden />

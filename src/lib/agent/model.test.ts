@@ -56,7 +56,7 @@ describe("createFallbackModel", () => {
     const r = await generateText({ model, prompt: "hi", maxRetries: 0 });
     expect(r.text).toBe("from backup");
     expect(switches.map((s) => [s.from.name, s.to.name, s.reason])).toEqual([["gemini", "gemini-backup", "rate_limit"]]);
-    expect(switches[0]?.message).toMatch(/busy hai, backup key/);
+    expect(switches[0]?.message).toMatch(/busy, trying again with the backup key/);
     expect(groq.calls()).toBe(0);
   });
 
@@ -73,7 +73,7 @@ describe("createFallbackModel", () => {
     const r = await generateText({ model, prompt: "hi", maxRetries: 0 });
     expect(r.text).toBe("from groq");
     expect(switches.map((s) => s.to.name)).toEqual(["gemini-backup", "groq"]);
-    expect(switches[1]?.message).toBe("Gemini busy hai, backup model (Groq test) use kar rahe hain.");
+    expect(switches[1]?.message).toBe("Gemini is busy, using the backup model (Groq test).");
     expect(model.active.name).toBe("groq");
   });
 

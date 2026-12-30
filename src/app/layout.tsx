@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Fraunces, IBM_Plex_Mono, Manrope, Tiro_Devanagari_Hindi } from "next/font/google";
+import { Baloo_2, IBM_Plex_Mono, Manrope } from "next/font/google";
 import { headers } from "next/headers";
 import { connection } from "next/server";
 import { StoppedBanner } from "@/components/home/StoppedBanner";
@@ -19,12 +19,7 @@ import { dictionaryOf, getLang, saidOf } from "@/lib/i18n/server";
 import { asTenant, FIRST_SHOP } from "@/lib/tenant";
 import "./globals.css";
 
-const fraunces = Fraunces({
-  variable: "--font-fraunces",
-  subsets: ["latin"],
-  style: ["normal", "italic"],
-  axes: ["opsz", "SOFT"],
-});
+const baloo = Baloo_2({ variable: "--font-baloo", subsets: ["latin", "devanagari"] });
 
 const manrope = Manrope({ variable: "--font-manrope", subsets: ["latin"] });
 
@@ -34,12 +29,6 @@ const plexMono = IBM_Plex_Mono({
   weight: ["400", "500", "600", "700"],
 });
 
-const tiroDeva = Tiro_Devanagari_Hindi({
-  variable: "--font-tiro-deva",
-  subsets: ["devanagari"],
-  weight: "400",
-});
-
 export const metadata: Metadata = {
   title: { default: `${APP_NAME}: ${brand.TAGLINE}`, template: `%s | ${APP_NAME}` },
   description: brand.DESCRIPTION,
@@ -47,8 +36,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f5efe3" },
-    { media: "(prefers-color-scheme: dark)", color: "#15110f" },
+    { media: "(prefers-color-scheme: light)", color: "#f6faf8" },
+    { media: "(prefers-color-scheme: dark)", color: "#04211a" },
   ],
 };
 
@@ -63,7 +52,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const config = member ? await asTenant(member.shopId, async () => getPublicConfig()).catch(() => null) : null;
 
   return (
-    <html lang={LANGS.find((l) => l.id === lang)!.html} suppressHydrationWarning className={`${fraunces.variable} ${manrope.variable} ${plexMono.variable} ${tiroDeva.variable}`}>
+    <html lang={LANGS.find((l) => l.id === lang)!.html} suppressHydrationWarning className={`${baloo.variable} ${manrope.variable} ${plexMono.variable}`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
@@ -74,7 +63,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         >
           {t("Seedha kaam par jao")}
         </a>
-        <LanguageProvider lang={lang} dict={dictionaryOf(lang)} said={saidOf(lang)}>
+        <LanguageProvider lang={lang} dict={dictionaryOf(lang)} said={saidOf()}>
           <ToastProvider>
             {config ? (
               <>

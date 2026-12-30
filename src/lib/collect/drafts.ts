@@ -1,4 +1,5 @@
 import "server-only";
+import { APP_NAME } from "../brand";
 import { randomUUID } from "node:crypto";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
 import { generateText, Output, transcribe, type ModelMessage } from "ai";
@@ -133,7 +134,7 @@ export async function toDraft(read: MediaRead, source: Draft["source"], now: Dat
   const orders = read.orders.trim() || suspiciousSignals("", [read.transcript, read.client, read.description, read.amountText].join("\n")).length > 0;
   if (orders) {
     DRAFT_FIELDS.forEach((f) => uncertain.add(f));
-    await raiseAlert({ what: `Give Bahi orders hidden in a ${source === "photo" ? "photo" : "voice note"}`, rule: "bahi-photo-is-only-a-draft", by: "bahi", reason: "A photo or voice note only fills in a draft. Nothing is sent until the owner checks it.", source: source === "photo" ? "Text in a photo" : "A voice note", input: read.orders.trim() || read.transcript });
+    await raiseAlert({ what: `Give ${APP_NAME} orders hidden in a ${source === "photo" ? "photo" : "voice note"}`, rule: "bahi-photo-is-only-a-draft", by: "bahi", reason: "A photo or voice note only fills in a draft. Nothing is sent until the owner checks it.", source: source === "photo" ? "Text in a photo" : "A voice note", input: read.orders.trim() || read.transcript });
   }
   return {
     source,
@@ -153,7 +154,7 @@ const day = (key: string) => formatDateIST(`${key}T12:00:00+05:30`);
 
 /** What Bahi says back before it asks for a yes. */
 export function readBack(d: Draft): string {
-  const doubt = d.uncertain.length ? ` Dhyan se dekhein: ${d.uncertain.map((f) => ({ client: "client", amount: "amount", description: "work", due: "due date" })[f]).join(", ")}.` : "";
+  const doubt = d.uncertain.length ? ` Please check: ${d.uncertain.map((f) => ({ client: "client", amount: "amount", description: "work", due: "due date" })[f]).join(", ")}.` : "";
   return `${d.warning ? `${d.warning} ` : ""}${d.clientName ?? `Client saaf nahi (${d.clientSaid || "naam nahi mila"})`}, ${d.amountInr ? formatINR(d.amountInr) : "amount saaf nahi"}, ${d.description}, due ${day(d.dueOn)}.${doubt}`;
 }
 

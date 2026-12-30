@@ -82,7 +82,7 @@ export function RightRail({
         <CardHeader
           id="hisaab-title"
           title={t("Aaj ka hisaab")}
-          hint={brief.status === "ready" ? t("Ledger se, {v1} tak{v2}", { v1: formatTimeIST(brief.asOf), v2: refreshing ? ", update ho raha hai" : "" }) : t("Ledger se")}
+          hint={brief.status === "ready" ? t("Ledger se, {v1} tak{v2}", { v1: formatTimeIST(brief.asOf), v2: refreshing ? ", updating" : "" }) : t("Ledger se")}
         />
         {brief.status === "ready" ? (
           <div aria-busy={refreshing ? true : undefined}>

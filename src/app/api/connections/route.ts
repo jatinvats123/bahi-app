@@ -27,11 +27,11 @@ export const POST = shopWrite(
   Body,
   async (b) => {
     const { name } = PROVIDERS[b.provider];
-    if (b.do === "connect" && PROVIDERS[b.provider].how === "key") return { ok: false, message: `${name} key se connect hota hai.` };
+    if (b.do === "connect" && PROVIDERS[b.provider].how === "key") return { ok: false, message: `${name} connects with a key.` };
     const r = await (b.do === "connect" ? connectLink(b.provider) : b.do === "key" ? saveKey(b.provider, b) : disconnect(b.provider));
     forgetIntegrations();
     if (!r.ok) return { ok: false, message: r.message, planLimit: r.planLimit ?? false };
-    return { ok: true, message: b.do === "disconnect" ? `${name} hata diya.` : r.connected ? `${name} connect ho gaya.` : `${name} mein sign in karein.`, url: r.url ?? null, connected: r.connected };
+    return { ok: true, message: b.do === "disconnect" ? `${name} removed.` : r.connected ? `${name} is connected.` : `Sign in to ${name}.`, url: r.url ?? null, connected: r.connected };
   },
   { ownerOnly: true },
 );

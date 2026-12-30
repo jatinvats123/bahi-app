@@ -42,13 +42,13 @@ describe("run-reducer: S2 approval flow", () => {
     const v = state.view;
 
     expect(v.runId).toBe("run_test");
-    expect(v.command).toBe("Verma Sweets ko 80,000 ka invoice bhejo");
+    expect(v.command).toBe("Send Verma Sweets an invoice for 80,000");
     expect(v.mode).toBe("mock");
     expect(v.status).toBe("completed");
     expect(v.stamp).toBe("approved");
     expect(v.pendingApprovals).toEqual([]);
     expect(v.intent).toMatchObject({ source: "llm", label: "create_invoice", confidence: 0.94 });
-    expect(v.spoken).toEqual(["Verma Sweets ko ₹80,000 ka invoice bhej diya. Approval mil gaya tha."]);
+    expect(v.spoken).toEqual(["The invoice of ₹80,000 has been sent to Verma Sweets. It was approved."]);
     expect(v.final).toMatch(/INV-2026-0142/);
     expect(v.endedAt).toBe(s2.at(-1)?.ts);
     expect(v.lastSeq).toBe(s2.length);

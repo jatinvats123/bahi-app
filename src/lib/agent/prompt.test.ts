@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSystemPrompt, detectOwnerLanguage, MAX_STEPS } from "./prompt";
+import { buildSystemPrompt, MAX_STEPS } from "./prompt";
 
 const base = { businessName: "DukaanSetu", approvalThresholdInr: 50_000, opsChannel: "bahi-ops" };
 
@@ -30,25 +30,11 @@ describe("buildSystemPrompt", () => {
   });
 });
 
-describe("detectOwnerLanguage", () => {
-  it.each([
-    ["Aaj ka hisaab batao", "hinglish"],
-    ["Sharma Traders ko website redesign ke liye 15,000 ka invoice bhejo", "hinglish"],
-    ["Kaun late hai? Sabko yaad dilao", "hinglish"],
-    ["Inbox check karo aur jo kaam hai woh karo", "hinglish"],
-    ["Send Sharma Traders an invoice for 15,000 for the website redesign", "english"],
-    ["What is today's summary?", "english"],
-    ["शर्मा जी को इनवॉइस भेजो", "hinglish"],
-  ] as const)("%s -> %s", (text, lang) => {
-    expect(detectOwnerLanguage(text)).toBe(lang);
-  });
-
-  it("puts the reply language in the prompt", () => {
-    expect(buildSystemPrompt({ ...base, now: new Date(), language: "hinglish" })).toContain("The owner wrote in Hinglish");
-    expect(buildSystemPrompt({ ...base, now: new Date(), language: "english" })).toContain("The owner wrote in English");
+describe("reply language", () => {
+  it("is always English", () => {
+    expect(buildSystemPrompt({ ...base, now: new Date() })).toContain("in simple English only");
   });
 });
-
 
 describe("GST rules", () => {
   it("adds the GST section only when check_gst_rules is connected", () => {

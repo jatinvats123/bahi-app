@@ -21,7 +21,7 @@ export function LedgerRowSkeleton({ wide = false }: { wide?: boolean }) {
   );
 }
 
-export function LedgerSkeleton({ rows = 5, label = "Load ho raha hai" }: { rows?: number; label?: string }) {
+export function LedgerSkeleton({ rows = 5, label = "Loading" }: { rows?: number; label?: string }) {
   return (
     <div role="status" aria-label={label}>
       {Array.from({ length: rows }, (_, i) => (

@@ -25,7 +25,7 @@ export const POST = shopRoute(async (request) => {
     const db = tenantDb();
     const n = await saveImport(db, body.data.rows, body.data);
     await syncPolicies(db);
-    return Response.json({ ...n, message: `${n.customers} customer aur ${n.invoices} bill jode.${n.skipped ? ` ${n.skipped} pehle se the.` : ""}` });
+    return Response.json({ ...n, message: `Added ${n.customers} customers and ${n.invoices} bills.${n.skipped ? ` ${n.skipped} were already here.` : ""}` });
   }
   const file = (await request.formData().catch(() => null))?.get("file");
   if (!(file instanceof File) || !file.size) return Response.json({ error: "File nahi mili." }, { status: 400 });

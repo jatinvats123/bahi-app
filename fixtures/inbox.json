@@ -6,7 +6,7 @@
       "clientId": "cl_gupta",
       "kind": "payment_confirmation",
       "subject": "Payment done for catalogue shoot (INV-2026-0131)",
-      "text": "Namaste,\n\nWe have paid invoice INV-2026-0131 for the product catalogue shoot through PayPal today. Please confirm and start the delivery.\n\nRegards,\nAnil Gupta\nGupta Electronics",
+      "text": "Hello,\n\nWe have paid invoice INV-2026-0131 for the product catalogue shoot through PayPal today. Please confirm and start the delivery.\n\nRegards,\nAnil Gupta\nGupta Electronics",
       "receivedOffsetMinutes": -95
     },
     {

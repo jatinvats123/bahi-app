@@ -44,7 +44,7 @@ export function SignInForm({ invite, sample, goTo = "/" }: { invite: string | nu
     setBusy(true);
     setProblem(null);
     const r = await (up ? authClient.signUp.email({ name: name.trim(), email, password }) : authClient.signIn.email({ email, password }));
-    if (r.error) setProblem(r.error.status === 429 ? "Bahut baar koshish hui. Ek minute baad dobara karein." : (SAID[r.error.code ?? ""] ?? "Nahi ho paya. Dobara koshish karein."));
+    if (r.error) setProblem(r.error.status === 429 ? "Too many tries. Try again in a minute." : (SAID[r.error.code ?? ""] ?? "Nahi ho paya. Dobara koshish karein."));
     else await enter();
     setBusy(false);
   }

@@ -20,9 +20,9 @@ import {
 } from "./parse";
 
 export const LEDGER_MISSING_HINT =
-  `Notion mein "${LEDGER_TITLE}" nahi mila. Notion API pages ke andar naya database nahi bana sakta ` +
-  `(Swytchcode ke Notion tools mein "create database" nahi hai), isliye ek baar haath se banana hoga: ` +
-  `Bahi page kholo, /database likho, "Database - Inline" chuno, naam "${LEDGER_TITLE}" rakho. Phir: npm run setup:notion`;
+  `"${LEDGER_TITLE}" was not found in Notion. A new database cannot be made inside a page from here ` +
+  `(Swytchcode's Notion tools have no "create database"), so make it once by hand: ` +
+  `open the Bahi page, type /database, choose "Database - Inline" and name it "${LEDGER_TITLE}". Then: npm run setup:notion`;
 
 export function createNotionLive(): NotionAdapter {
   let ledger: { databaseId: string; dataSourceId: string } | undefined;

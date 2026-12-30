@@ -32,7 +32,7 @@ export async function deliverInvoice(db: Db, io: Integrations, invoiceId: string
       email: to.email,
       subject: `Invoice from ${business}: ${inv.description} (${formatINR(amountInr)})`,
       text: messageText("invoice", customer.language, { name: to.name, business, amountInr, work: inv.description, invoiceId: inv.id, dueOn: inv.dueOn, payUrl: inv.payUrl }),
-      emailText: [`Namaste ${to.name},`, "", `${inv.description}: ${formatINR(amountInr)}, due ${inv.dueOn}.`, `Pay by UPI, card or netbanking: ${inv.payUrl}`, "", "Regards,", business].join("\n"),
+      emailText: [`Hello ${to.name},`, "", `${inv.description}: ${formatINR(amountInr)}, due ${inv.dueOn}.`, `Pay by UPI, card or netbanking: ${inv.payUrl}`, "", "Regards,", business].join("\n"),
       button: payButton(customer.language, payUrl),
       template: { "1": to.name, "2": formatINR(amountInr), "3": inv.id, "4": payUrl },
       templateSid: getEnv().TWILIO_INVOICE_TEMPLATE_SID ?? null,

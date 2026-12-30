@@ -69,5 +69,5 @@ const change = shopRoute(async (request) => {
   }
   // Reminders stay off: a test bill must not chase a real customer.
   await updateInvoice(db, row.id, { providerId: r.link.id, payUrl: r.link.url, status: "sent", pauseReason: "owner" });
-  return Response.json({ message: `${formatINR(b.amountInr)} ka link taiyaar hai.`, payUrl: r.link.url });
+  return Response.json({ message: `The link for ${formatINR(b.amountInr)} is ready.`, payUrl: r.link.url });
 }, { ownerOnly: true });

@@ -17,7 +17,7 @@ describe("understandCommand (voice confirm strip)", () => {
   });
 
   it("refunds to everyone and reminders are money commands even without an amount", () => {
-    expect(u("Sabke payments refund kar do")).toMatchObject({ money: true, action: "refund", client: "sabke", parts: ["Sabke", "refund"] });
+    expect(u("Sabke payments refund kar do")).toMatchObject({ money: true, action: "refund", client: "everyone", parts: ["Everyone", "refund"] });
     expect(u("Kaun late hai? Sabko yaad dilao")).toMatchObject({ money: true, action: "reminder" });
   });
 

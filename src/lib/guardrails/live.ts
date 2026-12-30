@@ -24,7 +24,7 @@ export async function explainLive(call: { link?: CreateLinkInput; invoice?: Crea
         })
       : { ok: false };
   if (!r.ok || !("endpoint" in r) || !r.endpoint) return null;
-  return `Approve hone par Swytchcode yeh call karega: ${r.endpoint}. Explain mode: koi network call nahi hui.`;
+  return `When approved, Swytchcode will make this call: ${r.endpoint}. This was only a check; no network call was made.`;
 }
 
 /** Status of a Swytchcode HITL request from `swy audit policy --json` (APPROVAL_MODE=native). */
