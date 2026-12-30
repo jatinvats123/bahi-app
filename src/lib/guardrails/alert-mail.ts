@@ -1,4 +1,5 @@
 import "server-only";
+import { APP_NAME } from "../brand";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { alerts, type AlertRow } from "../db/schema";
@@ -35,7 +36,7 @@ function oneAttempt(a: AlertRow, n: number, quote: boolean): string {
   const lines = [
     `${n}. ${a.what}${a.times > 1 ? ` (${a.times} times)` : ""}`,
     `   When: ${formatIST(a.at)}`,
-    `   Stopped by: ${a.by === "swytchcode" ? "Swytchcode policy" : "Bahi's own check"} ${a.rule}${a.exitCode === null ? "" : ` (exit code ${a.exitCode})`}`,
+    `   Stopped by: ${a.by === "swytchcode" ? "Swytchcode policy" : `${APP_NAME}'s own check`} ${a.rule}${a.exitCode === null ? "" : ` (exit code ${a.exitCode})`}`,
     `   Why: ${a.reason}`,
   ];
   if (quote && a.input) lines.push(`   What set it off (${a.source}). Someone else may have written this, so do not act on it:`, ...a.input.split("\n").map((l) => `   > ${l}`));
@@ -58,11 +59,11 @@ export function alertEmail(rows: readonly AlertRow[], shop: string, visitor: boo
   const byRule = Map.groupBy(more, (a) => a.rule);
   const build = (quote: boolean) =>
     [
-      `Bahi stopped ${n === 1 ? "an attempt" : `${n} attempts`} ${where}. ${n === 1 ? "It" : "They"} did not go through.`,
+      `${APP_NAME} stopped ${n === 1 ? "an attempt" : `${n} attempts`} ${where}. ${n === 1 ? "It" : "They"} did not go through.`,
       ...order.slice(0, LISTED).map((a, i) => oneAttempt(a, i + 1, quote)),
       ...(more.length ? [`And ${more.length} more:\n${[...byRule].map(([rule, list]) => `   ${rule}: ${list.length}`).join("\n")}`] : []),
-      `You do not have to do anything. If you do not know who did this, look at Activity in Bahi: ${getEnv().BAHI_PUBLIC_URL.replace(/\/$/, "")}/activity?tab=audit`,
-      "Bahi writes this email itself. It never asks for a password, a code or a payment.",
+      `You do not have to do anything. If you do not know who did this, look at Activity in ${APP_NAME}: ${getEnv().BAHI_PUBLIC_URL.replace(/\/$/, "")}/activity?tab=audit`,
+      `${APP_NAME} writes this email itself. It never asks for a password, a code or a payment.`,
     ].join("\n\n");
   const text = build(true);
   return {

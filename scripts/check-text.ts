@@ -116,5 +116,5 @@ if (process.argv.includes("--list")) {
   const unused = Object.entries(dicts).flatMap(([lang, d]) => Object.keys(d).filter((k) => !found.has(k)).map((k) => `${lang}: not used any more: "${k}"`));
   for (const line of [...missing.en.map((s) => `en: missing "${s}"`), ...missing.hi.map((s) => `hi: missing "${s}"`), ...wrong, ...unused, ...new Set(unsaid)]) console.error(line);
   if (missing.en.length + missing.hi.length + wrong.length + unused.length + unsaid.length) process.exit(1);
-  console.log(`${texts.length} texts, each in Hinglish, English and Hindi.`);
+  console.log(`${texts.length} texts, each in English and Hindi.`);
 }

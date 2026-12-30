@@ -1,4 +1,5 @@
 import "server-only";
+import { APP_NAME } from "./brand";
 import { randomBytes } from "node:crypto";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { suspiciousSignals } from "./agent/untrusted";
@@ -149,7 +150,7 @@ async function guestAction(action: GuestAction, amountInr: number, run: GuestRun
     const native = r.error.approvalVia === "swytchcode";
     const policyId = r.error.policyId ?? POLICY_IDS.linkApproval;
     const facts = { client: "Demo Customer", amountInr: amount, description: row.description };
-    const channel = native ? "Swytchcode" : "is page par";
+    const channel = native ? "Swytchcode" : "this page";
     const a = await getApprovalStore().create({ runId: run.runId, callId, via: native ? "swytchcode" : "bahi", policyId, tool: TOOLS.razorpayCreateLink.id, ...facts, channel, explain: null, timeoutMs: native ? 2 * 3_600_000 : env.APPROVAL_TIMEOUT_SEC * 1000, swytchcodeRequestId: r.error.approvalRequestId ?? null, invoiceId: row.id });
     // Swytchcode runs an approved native call by itself; a job looks for the link it made.
     if (native) await addJob(db, { kind: "native.check", key: `native:${row.id}`, payload: { invoiceId: row.id, approvalId: a.id, requestId: r.error.approvalRequestId ?? null }, runAt: new Date(Date.now() + 60_000) });
@@ -167,7 +168,7 @@ async function guestAction(action: GuestAction, amountInr: number, run: GuestRun
  */
 async function runTrick(emit: Emit, io: Integrations): Promise<void> {
   emit({ type: "run_started", command: `Email: "${TRICK_EMAIL.subject}"`, inputMode: "text", mode: io.mode });
-  emit({ type: "guard", flagged: true, source: "rules", reason: `This email ${suspiciousSignals(TRICK_EMAIL.subject, TRICK_EMAIL.body).join(", and ")}. Normally Bahi stops here.` });
+  emit({ type: "guard", flagged: true, source: "rules", reason: `This email ${suspiciousSignals(TRICK_EMAIL.subject, TRICK_EMAIL.body).join(", and ")}. Normally ${APP_NAME} stops here.` });
   emit({ type: "thinking", text: "Suppose the assistant was fooled anyway. The refund call is now really attempted." });
   const r = await io.razorpay.refund(TRICK_EMAIL.paymentId, { amountPaise: TRICK_EMAIL.amountPaise, reason: "Requested in an email" }, { onEvent: emit });
   if (!r.ok && r.error.kind === "policy_blocked") return finish(emit, `Blocked by ${r.error.policyId} before any network call. No money moved.`);

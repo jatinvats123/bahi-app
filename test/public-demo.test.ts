@@ -194,7 +194,7 @@ describe("DEMO_PUBLIC=1 rate limit", () => {
     const limited = await start("192.0.2.10");
     expect(limited.status).toBe(429);
     expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
-    expect(((await limited.json()) as { error: string }).error).toMatch(/Public demo/);
+    expect(((await limited.json()) as { error: string }).error).toMatch(/public demo/);
     expect((await start("198.51.100.4")).status).toBe(200);
     expectNothingLeftTheServer();
   });

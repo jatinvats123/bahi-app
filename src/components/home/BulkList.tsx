@@ -80,7 +80,7 @@ export function BulkList({ plan, role, onDone }: { plan: Plan; role: "owner" | "
   );
 }
 
-const LANGUAGE = { hinglish: "Hinglish", english: "English", hindi: "Hindi" } as const;
+const LANGUAGE = { hinglish: "English", english: "English", hindi: "Hindi" } as const;
 
 /** What Bahi remembers about each customer who owes money, and what it does with it. */
 export function MemoryCard({ rows }: { rows: HomeData["memory"] }) {

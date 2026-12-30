@@ -133,7 +133,7 @@ export function previewRows(table: readonly (readonly unknown[])[], now: Date = 
       const dueSaid = get("due");
       const dueOn = text(dueSaid) ? toDay(dueSaid) : issuedOn;
       if (!issuedOn || !dueOn) return say(`${name}: tareekh samajh nahi aayi. 25/12/2026 jaisi likhein`);
-      invoice = { no: text(get("invoiceNo")).slice(0, 60) || null, description: text(get("description")).slice(0, 200) || "Purana bill", amountPaise, paidPaise, issuedOn, dueOn };
+      invoice = { no: text(get("invoiceNo")).slice(0, 60) || null, description: text(get("description")).slice(0, 200) || "Earlier bill", amountPaise, paidPaise, issuedOn, dueOn };
     }
     const row = ImportRowSchema.safeParse({ line, name, contact: text(get("contact")), email, phone, city: text(get("city")), invoice });
     if (row.success) rows.push(row.data);

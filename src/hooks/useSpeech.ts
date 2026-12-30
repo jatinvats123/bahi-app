@@ -27,7 +27,7 @@ export function useSpeech() {
     if (!supported) return;
     const load = () => {
       voices.current = window.speechSynthesis.getVoices();
-      setVoiceName(pickVoice(voices.current, lang, "Namaste")?.name ?? null);
+      setVoiceName(pickVoice(voices.current, lang, "Hello")?.name ?? null);
     };
     load();
     window.speechSynthesis.addEventListener("voiceschanged", load);

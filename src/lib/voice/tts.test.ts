@@ -35,8 +35,8 @@ describe("pickVoice", () => {
 
 describe("speakable", () => {
   it("reads rupee amounts naturally and skips ids", () => {
-    expect(speakable("Aaj ₹1,85,000 milna baaki hai.")).toBe("Aaj 1,85,000 rupaye milna baaki hai.");
-    expect(speakable("Rs 15,000 ka invoice INV2-ZVZR-KJA3-Q8JY-39XF bheja")).toBe("15,000 rupaye ka invoice invoice bheja");
+    expect(speakable("Aaj ₹1,85,000 milna baaki hai.")).toBe("Aaj 1,85,000 rupees milna baaki hai.");
+    expect(speakable("Rs 15,000 ka invoice INV2-ZVZR-KJA3-Q8JY-39XF bheja")).toBe("15,000 rupees ka invoice invoice bheja");
     expect(speakable("**Done**")).toBe("Done");
   });
 });

@@ -32,7 +32,7 @@ export async function sendCommand(page: Page, text: string) {
   await box.press("Enter");
 }
 
-export const steps = (page: Page) => page.getByRole("list", { name: "Kaam ke kadam" }).locator(":scope > li");
+export const steps = (page: Page) => page.getByRole("list", { name: "Steps of the work" }).locator(":scope > li");
 
 export async function horizontalOverflow(page: Page): Promise<number> {
   return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

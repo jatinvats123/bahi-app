@@ -28,7 +28,7 @@ export const maxDuration = 60;
  */
 
 const BodySchema = z.object({
-  text: z.string().trim().min(1, "Kuch likho ya bolo").max(1000, "Hukum 1000 akshar se chhota rakho"),
+  text: z.string().trim().min(1, "Type or say something").max(1000, "Keep the command under 1000 letters"),
   source: z.enum(["text", "voice"]).default("text"),
   /** Demo controls: pick the recording explicitly (replay mode only; ignored when the agent runs live). */
   scenario: z.enum(SCENARIO_IDS).optional(),
@@ -40,7 +40,7 @@ export const POST = shopRoute(async (request, _ctx, me) => {
     const limited = getRunLimiter().hit(clientIp(request));
     if (!limited.ok) {
       return Response.json(
-        { error: `Public demo mein ek minute mein ${PUBLIC_RUN_LIMIT.limit} run tak chalte hain. ${limited.retryAfterSec} second baad dobara bhejo.` },
+        { error: `The public demo allows ${PUBLIC_RUN_LIMIT.limit} commands a minute. Try again in ${limited.retryAfterSec} seconds.` },
         { status: 429, headers: { "retry-after": String(limited.retryAfterSec) } },
       );
     }
@@ -68,7 +68,7 @@ export const POST = shopRoute(async (request, _ctx, me) => {
       console.error("[runs] recording unreadable", e);
       return null;
     });
-    if (!recording) return Response.json({ error: `${scenario} ki recording nahi mili. npm run record:replays chalao.` }, { status: 503 });
+    if (!recording) return Response.json({ error: `${scenario} has no recording. Run npm run record:replays.` }, { status: 503 });
     const runId = newRunId().replace(/^run_/, "rpl_");
     return streamRun(runId, (onEvent, signal) => playRecording(recording, { runId, source: body.source, signal, onEvent, timing: { speed: env.REPLAY_SPEED } }), false);
   }

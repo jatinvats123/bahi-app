@@ -1,4 +1,5 @@
 import "server-only";
+import { APP_NAME } from "../brand";
 import { randomBytes } from "node:crypto";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { keyedHash } from "../auth/secret";
@@ -62,7 +63,7 @@ export async function decideByLink(db: Db, token: string, decision: "approved" |
   if (!link) {
     const [old] = await db.select().from(approvalLinks).where(mine(token));
     // Used, or made up: either way somebody tried to approve with a link that is not theirs to use.
-    if (!old || old.usedAt) await raiseAlert({ what: `${decision === "approved" ? "Approve" : "Decline"} a bill with ${old ? "an approval link that was already used" : "an approval link Bahi never made"}`, rule: "bahi-link-works-once", by: "bahi", reason: "An approval link works once.", ...(currentTrigger() ? {} : { source: "A signed-in person", input: who.name }) });
+    if (!old || old.usedAt) await raiseAlert({ what: `${decision === "approved" ? "Approve" : "Decline"} a bill with ${old ? "an approval link that was already used" : `an approval link ${APP_NAME} never made`}`, rule: "bahi-link-works-once", by: "bahi", reason: "An approval link works once.", ...(currentTrigger() ? {} : { source: "A signed-in person", input: who.name }) });
     return { ok: false, reason: old ? (old.usedAt ? "used" : "expired") : "bad_link" };
   }
   try {

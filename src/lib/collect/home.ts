@@ -21,6 +21,8 @@ export interface ExpectedBill {
   leftInr: number;
   /** Null when Bahi does not count on it. */
   expectedOn: string | null;
+  /** The customer named this date. */
+  promised: boolean;
   risk: Risk;
   /** Why this date and this risk. */
   reason: string;
@@ -103,7 +105,7 @@ export async function getHome(db: Db, now = new Date()): Promise<HomeData> {
     const h = history.get(b.inv.customerId) ?? NO_MEMORY;
     const r = riskOf(h, late);
     const e = expectedDate(b, h, r.risk, today);
-    bills.push({ invoiceId: b.inv.id, client: b.customer.name, leftInr: left, expectedOn: e.on, risk: r.risk, reason: r.reason === e.reason ? r.reason : `${e.reason}; ${r.reason}` });
+    bills.push({ invoiceId: b.inv.id, client: b.customer.name, leftInr: left, expectedOn: e.on, promised: b.inv.pauseReason === "promise" && e.on !== null && e.on === b.inv.promisedOn, risk: r.risk, reason: r.reason === e.reason ? r.reason : `${e.reason}; ${r.reason}` });
   }
   const sum = (xs: { leftInr: number }[]) => xs.reduce((s, x) => s + x.leftInr, 0);
 

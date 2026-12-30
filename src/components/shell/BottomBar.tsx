@@ -12,7 +12,7 @@ export function BottomBar() {
   return (
     <nav
       aria-label={t("Main")}
-      className="bahi-cloth fixed inset-x-0 bottom-0 z-30 pb-[env(safe-area-inset-bottom)] md:hidden [&::after]:inset-[5px]"
+      className="bahi-cloth fixed inset-x-0 bottom-0 z-30 pb-[env(safe-area-inset-bottom)] md:hidden"
     >
       <NavLinks variant="bottom" />
     </nav>
@@ -21,7 +21,7 @@ export function BottomBar() {
 
 export function MobileTopBar({ businessName, mode, agentMode }: { businessName: string; mode: "live" | "mock"; agentMode: "live" | "replay" }) {
   return (
-    <header className="bahi-cloth flex h-14 items-center justify-between gap-3 px-4 md:hidden [&::after]:inset-[5px]">
+    <header className="bahi-cloth flex h-14 items-center justify-between gap-3 px-4 md:hidden">
       <div className="flex min-w-0 items-baseline gap-3">
         <Wordmark size="sm" />
         <span className="truncate text-[12.5px] text-cloth-ink-soft">{businessName}</span>

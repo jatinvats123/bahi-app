@@ -1,4 +1,5 @@
 import "server-only";
+import { APP_NAME } from "../brand";
 import { randomBytes } from "node:crypto";
 import { and, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { suspiciousSignals } from "../agent/untrusted";
@@ -74,7 +75,7 @@ export async function raiseAlert(a: AlertInput): Promise<string | null> {
     const text = a.input ?? trigger?.text ?? "";
     await db
       .insert(alerts)
-      .values({ id, workspace, visitor, what: safeQuote(a.what).slice(0, 200), rule: a.rule, by: a.by, exitCode: a.exitCode ?? null, reason: safeQuote(a.reason), source: a.source ?? trigger?.source ?? "Bahi's own background work", input: safeQuote(text) })
+      .values({ id, workspace, visitor, what: safeQuote(a.what).slice(0, 200), rule: a.rule, by: a.by, exitCode: a.exitCode ?? null, reason: safeQuote(a.reason), source: a.source ?? trigger?.source ?? `${APP_NAME}'s own background work`, input: safeQuote(text) })
       .onConflictDoNothing();
     noteAlert(id);
     return id;

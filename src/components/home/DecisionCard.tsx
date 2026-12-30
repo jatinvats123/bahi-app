@@ -138,7 +138,7 @@ export function DecisionCard({ d, clients, onDone, role }: { role: "owner" | "st
     onDone(r.message, r.ok);
   }
   const p = d.payload as { guess?: string; amountPaise?: number; connect?: boolean };
-  const [yes, no] = BUTTONS[d.kind] ?? ["Haan", "Nahi"];
+  const [yes, no] = BUTTONS[d.kind] ?? ["Yes", "No"];
   return (
     <li className="border-b border-rule/70 px-4 py-3.5 last:border-b-0" data-decision={d.kind}>
       <p className="font-serif text-[16.5px] leading-snug text-ink">{t(d.title)}</p>

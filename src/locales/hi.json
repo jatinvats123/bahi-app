@@ -25,10 +25,6 @@
  "Aaj ka hisaab aur approvals": "आज का हिसाब और मंज़ूरियाँ",
  "Aaj ke wade": "आज के वादे",
  "Aaj mila": "आज मिला",
- "Aaj {due} aana baaki hai, aaj {got} aaya.": "आज {due} आना बाक़ी है, आज {got} आया।",
- "Aaj {due} aana baaki hai, {late} late, aaj {got} aaya.": "आज {due} आना बाक़ी है, {late} लेट, आज {got} आया।",
- "Aaj {due} aana baaki hai, {late} late.": "आज {due} आना बाक़ी है, {late} लेट।",
- "Aaj {due} aana baaki hai.": "आज {due} आना बाक़ी है।",
  "Aakhri (aapki haan se)": "आख़िरी (आपकी हाँ से)",
  "Aana baaki": "आना बाक़ी",
  "Aap jud gaye.": "आप जुड़ गए।",
@@ -829,5 +825,13 @@
  "Emergency stop mein bhi ye email jaata hai. Bahut saari koshishein ek saath hon to ek hi email mein aati hain.": "इमरजेंसी स्टॉप में भी यह ईमेल जाता है। बहुत सारी कोशिशें एक साथ हों तो एक ही ईमेल में आती हैं।",
  "Pichhla email: {when}.": "पिछला ईमेल: {when}।",
  "Abhi tak koi email nahi gaya.": "अभी तक कोई ईमेल नहीं गया।",
- "{n} khabar bhejni baaki hai.": "{n} ख़बर भेजनी बाक़ी है।"
+ "{n} khabar bhejni baaki hai.": "{n} ख़बर भेजनी बाक़ी है।",
+ "Andaaza": "अंदाज़ा",
+ "Wada": "वादा",
+ "Aaj": "आज",
+ "Paisa kis din aayega": "पैसा किस दिन आएगा",
+ "{got} aaj aaya.": "{got} आज आया।",
+ "{next} {day} ko aana hai.": "{next} {day} को आना है।",
+ "{due} aana baaki hai.": "{due} आना बाकी है।",
+ "Abhi kisi se paisa lena baaki nahi.": "अभी किसी से पैसा लेना बाकी नहीं।"
 }

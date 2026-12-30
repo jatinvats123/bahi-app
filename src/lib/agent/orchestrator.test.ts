@@ -113,6 +113,6 @@ describe("helpers", () => {
     expect(summaryFromState(s)).toBeNull();
     s.moneyActions.push("Invoice INV-1 ₹15,000 to Sharma Traders");
     s.slackUpdates = 1;
-    expect(summaryFromState(s)).toBe("Ho gaya: Invoice INV-1 ₹15,000 to Sharma Traders; team ko Slack par update kiya.");
+    expect(summaryFromState(s)).toBe("Done: Invoice INV-1 ₹15,000 to Sharma Traders; team told in Slack.");
   });
 });

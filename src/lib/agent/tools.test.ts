@@ -307,7 +307,7 @@ describe("approval desk (S2) and repeated commands", () => {
     const b = await second.exec("create_and_send_invoice", { clientId: "cl_sharma", amountInr: 15000, amountPhrase: "15k", description: "Website Redesign" });
     expect(b).toMatchObject({ ok: true, status: "already_done", idempotent: true, invoiceId: a.invoiceId });
     expect(toolCallsIn(second.events)).toEqual([]);
-    expect(second.events.some((e) => e.type === "thinking" && /already bheja ja chuka hai/.test(e.text))).toBe(true);
+    expect(second.events.some((e) => e.type === "thinking" && /already sent/.test(e.text))).toBe(true);
     expect((await listInvoices(db)).filter((i) => i.clientId === "cl_sharma" && i.amountInr === 15000)).toHaveLength(1);
   });
 });

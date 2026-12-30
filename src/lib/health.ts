@@ -65,14 +65,14 @@ function hintFor(integration: Integration, error: ExecError): string {
   switch (error.kind) {
     case "not_connected":
     case "auth":
-      return `${slug} connected nahi hai ya token expire ho gaya. Terminal mein neeche wala command chalao.`;
+      return `${slug} is not connected or its sign-in has expired. Run the command below in the terminal.`;
     case "not_found":
       return integration === "notion" && /Bahi Ledger/.test(error.message)
-        ? "Notion mein Bahi Ledger nahi mila. npm run setup:notion chalao, woh bata dega kya karna hai."
-        : `${slug} ka tool ya resource nahi mila: ${error.message}`;
+        ? "Bahi Ledger was not found in Notion. Run npm run setup:notion, it says what to do."
+        : `${slug}: tool or resource not found: ${error.message}`;
     case "network":
     case "timeout":
-      return `${slug} tak pahunch nahi paaye. Internet check karke dobara try karo.`;
+      return `${slug} could not be reached. Check the internet and try again.`;
     case "policy_blocked":
       return error.message;
     default:
@@ -92,7 +92,7 @@ async function check(integration: Integration, what: string, run: () => Promise<
   const base = { integration, ms, checkedAt: new Date().toISOString(), fixCommand: `swy auth connect ${PROVIDER_SLUG[integration]} --tenant ${tenantId()}` };
   if (r.ok) {
     const slow = ms > SLOW_MS;
-    return { ...base, status: slow ? "degraded" : "ok", detail: `${what}: ${r.value}`, hint: slow ? "Jawab dheema hai." : "" };
+    return { ...base, status: slow ? "degraded" : "ok", detail: `${what}: ${r.value}`, hint: slow ? "It answers slowly." : "" };
   }
   return { ...base, status: classify(r.error), detail: `${what}: ${r.error.message}`, hint: hintFor(integration, r.error), errorKind: r.error.kind };
 }

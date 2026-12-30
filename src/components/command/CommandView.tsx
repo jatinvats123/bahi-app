@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApprovals } from "@/components/approvals/useApprovals";
 import { HomeBoard, useHome } from "@/components/home/HomeBoard";
+import { MoneyCalendar } from "@/components/home/MoneyCalendar";
 import { StopSwitch } from "@/components/home/StopSwitch";
 import { Skeleton, LedgerRowSkeleton, LedgerSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
@@ -13,7 +14,8 @@ import { useSpeech } from "@/hooks/useSpeech";
 import { useVoice } from "@/hooks/useVoice";
 import { setVoicePrefs } from "@/hooks/voice-prefs";
 import type { ClientName } from "@/lib/agent/resolve-client";
-import { formatINR } from "@/lib/format";
+import type { HomeData } from "@/lib/collect/home";
+import { formatDateIST, formatINR } from "@/lib/format";
 import type { Hisaab } from "@/lib/ledger";
 import { getScenario, isScenarioId, type ScenarioId } from "@/lib/scenarios";
 import { understandCommand, type Understood } from "@/lib/voice/understood";
@@ -64,25 +66,30 @@ function pushHistory(text: string) {
 
 // ---------------------------------------------------------------- greeting
 
-function Greeting({ businessName, brief }: { businessName: string; brief: BriefState }) {
+/** The one thing the owner opens the app for: what came in, and what comes next. */
+function Greeting({ businessName, brief, home }: { businessName: string; brief: BriefState; home: HomeData | null }) {
   const t = useT();
+  const got = brief.status === "ready" ? brief.hisaab.receivedToday : 0;
+  const next = home?.bills.find((b) => b.expectedOn && b.expectedOn > home.today && b.promised) ?? home?.bills.find((b) => b.expectedOn && b.expectedOn >= home.today);
+  // Everything counted on for that day, not only the first bill.
+  const nextInr = next ? home!.bills.filter((b) => b.expectedOn === next.expectedOn).reduce((s, b) => s + b.leftInr, 0) : 0;
+  const parts = {
+    got: <span className="text-paid-ink">{formatINR(got)}</span>,
+    due: <span>{formatINR(brief.status === "ready" ? brief.hisaab.toReceive : 0)}</span>,
+    next: <span>{next ? formatINR(nextInr) : ""}</span>,
+    day: <span>{next?.expectedOn ? formatDateIST(`${next.expectedOn}T12:00:00+05:30`) : ""}</span>,
+  };
   return (
-    <div className="text-[13.5px] text-ink-soft">
-      <p className="font-semibold text-ink-soft">{t("Namaste, {name}", { name: businessName })}</p>
-      <div className="mt-0.5 min-h-[20px]" aria-live="polite">
+    <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
+      <p className="text-[15px] font-semibold text-ink-soft">{t("Namaste, {name}", { name: businessName })}</p>
+      <div className="mt-1 min-h-[44px] max-w-[24ch] font-serif text-[31px] leading-[1.06] font-extrabold tracking-[-0.035em] text-balance text-ink md:text-[46px]" aria-live="polite">
         {brief.status === "ready" ? (
           <p data-testid="greeting-hisaab">
-            <Rich
-              text={brief.hisaab.overdue > 0 ? (brief.hisaab.receivedToday > 0 ? "Aaj {due} aana baaki hai, {late} late, aaj {got} aaya." : "Aaj {due} aana baaki hai, {late} late.") : brief.hisaab.receivedToday > 0 ? "Aaj {due} aana baaki hai, aaj {got} aaya." : "Aaj {due} aana baaki hai."}
-              parts={{
-                due: <span className="num font-semibold text-ink">{formatINR(brief.hisaab.toReceive)}</span>,
-                late: <span className="num font-semibold text-blocked-ink">{formatINR(brief.hisaab.overdue)}</span>,
-                got: <span className="num font-semibold text-paid-ink">{formatINR(brief.hisaab.receivedToday)}</span>,
-              }}
-            />
+            {got > 0 ? <><Rich text="{got} aaj aaya." parts={parts} />{" "}</> : null}
+            {next ? <Rich text="{next} {day} ko aana hai." parts={parts} /> : brief.hisaab.toReceive > 0 ? <Rich text="{due} aana baaki hai." parts={parts} /> : got > 0 ? null : t("Abhi kisi se paisa lena baaki nahi.")}
           </p>
         ) : brief.status === "loading" ? (
-          <Skeleton className="mt-1 h-3.5 w-64 max-w-full" />
+          <Skeleton className="h-10 w-80 max-w-full" />
         ) : null}
       </div>
     </div>
@@ -307,14 +314,14 @@ export function CommandView({
       <div className="min-w-0 pt-8 pb-16 md:pt-12">
         <div className="after-margin">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <Greeting businessName={businessName} brief={brief} />
+            <Greeting businessName={businessName} brief={brief} home={home.data} />
             {/* While stopped, the banner on top of every page has the start button. */}
             {home.data?.stopped ? null : <StopSwitch stopped={false} onDone={home.refresh} />}
           </div>
-          <h1 className="mt-2 text-[34px] leading-[1.1] font-medium tracking-tight text-ink md:text-[44px]">
+          <h1 className="mt-7 text-[22px] leading-tight font-bold text-ink">
             <label htmlFor="command-input">{t("Kya karna hai?")}</label>
           </h1>
-          <div className="mt-5 max-w-[860px]">
+          <div className="mt-3 max-w-[860px]">
             <CommandBar
               value={input}
               onChange={(v) => {
@@ -391,7 +398,8 @@ export function CommandView({
           ) : null}
         </div>
 
-        <div className="after-margin mt-10 max-w-[1000px]">
+        <div className="after-margin mt-10 max-w-[1000px] space-y-8">
+          {home.data ? <MoneyCalendar data={home.data} /> : null}
           <HomeBoard {...home} clients={clients} role={role} />
         </div>
       </div>

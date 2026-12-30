@@ -1,3 +1,5 @@
+import { APP_NAME } from "../brand";
+
 /**
  * Sensitive numbers that must never leave in outgoing text. Swytchcode's contains_pii finds
  * card numbers, but not PAN or Aadhaar, and no policy can read a base64 email body, so Bahi
@@ -89,7 +91,7 @@ export function stringsIn(value: unknown): string {
 /** Null when the text is safe to send, else a plain message that never repeats the number. */
 export function piiProblem(value: unknown): string | null {
   const kinds = findPii(stringsIn(value));
-  return kinds.length ? `Outgoing text contains a ${kinds.map((k) => LABEL[k]).join(" and ")}. Bahi never sends these.` : null;
+  return kinds.length ? `Outgoing text contains a ${kinds.map((k) => LABEL[k]).join(" and ")}. ${APP_NAME} never sends these.` : null;
 }
 
 /** Policy id shown when Bahi's own check (not Swytchcode) stops the text. */

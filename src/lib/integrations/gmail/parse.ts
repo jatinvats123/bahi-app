@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { APP_NAME } from "../../brand";
 import { alignedToLine } from "../../guardrails/policies";
 import type { EmailMessage, EmailSummary, InsertEmailInput, SendEmailInput } from "../types";
 
@@ -14,9 +15,11 @@ export const PROCESSED_LABEL = "Bahi/Processed";
  * Never Bahi's own alerts to the owner (guardrails/alert-mail.ts): they land in this same inbox and quote
  * the attacker, so reading them would raise the next alert. A stranger who copies the subject is only not read.
  */
-export const ALERT_SUBJECT = "Bahi alert";
+export const ALERT_SUBJECT = `${APP_NAME} alert`;
+/** Alerts sent under the first name are still in the inbox. */
+const OLD_ALERT_SUBJECT = "Bahi alert";
 export function unreadQuery(afterEpochSec: number | null): string {
-  const notDone = `in:inbox -label:${PROCESSED_LABEL.replace("/", "-")} -subject:"${ALERT_SUBJECT}"`;
+  const notDone = `in:inbox -label:${PROCESSED_LABEL.replace("/", "-")} -subject:"${ALERT_SUBJECT}" -subject:"${OLD_ALERT_SUBJECT}"`;
   return afterEpochSec === null ? `is:unread ${notDone}` : `${notDone} after:${afterEpochSec}`;
 }
 const BODY_LIMIT = 6000;

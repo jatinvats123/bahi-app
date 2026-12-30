@@ -9,8 +9,8 @@ import { useSyncExternalStore } from "react";
  */
 
 export const VOICE_LANGS = [
-  { id: "en-IN", label: "English (India)", short: "EN-IN", hint: "Hinglish ke liye best" },
-  { id: "hi-IN", label: "हिन्दी", short: "HI", hint: "Devanagari mein likhega" },
+  { id: "en-IN", label: "English (India)", short: "EN-IN", hint: "Best for Indian accents" },
+  { id: "hi-IN", label: "हिन्दी", short: "HI", hint: "Writes in Hindi letters" },
   { id: "en-US", label: "English (US)", short: "EN-US", hint: "" },
 ] as const;
 export type VoiceLang = (typeof VOICE_LANGS)[number]["id"];

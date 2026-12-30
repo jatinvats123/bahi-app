@@ -19,9 +19,9 @@ test.describe("recorded runs", () => {
     await expect(page.getByTestId("recorded-badge")).toBeVisible();
     await expect(runStamp(page, "sent")).toBeVisible({ timeout: 30_000 });
     await expect(steps(page)).toHaveCount(expected.entries.length);
-    await expect(page.getByText("Kaam poora")).toBeVisible();
+    await expect(page.getByText("Work done")).toBeVisible();
     // The PayPal send step carries its own SENT stamp and a copy button for the invoice id.
-    const send = steps(page).filter({ hasText: "Invoice bheja" });
+    const send = steps(page).filter({ hasText: "Sent the invoice" });
     await expect(send.locator("[data-stamp=sent]")).toBeVisible();
     await expect(send.getByTestId("copy-id")).toBeVisible();
     // Never shown as live.
@@ -34,10 +34,10 @@ test.describe("recorded runs", () => {
     await page.goto("/");
     await sendCommand(page, getScenario("S2").command);
     await expect(runStamp(page, "awaiting")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText("Recorded run: owner ka faisla recording se aayega.").first()).toBeVisible();
-    await expect(page.getByRole("button", { name: "Approve karein" })).toHaveCount(0);
+    await expect(page.getByText("Recorded run: the owner's decision comes from the recording.").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
     await expect(runStamp(page, "approved")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText("Kaam poora")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("Work done")).toBeVisible({ timeout: 30_000 });
     await expect(steps(page)).toHaveCount(recordedView("S2").entries.length);
   });
 
@@ -55,18 +55,18 @@ test.describe("recorded runs", () => {
     await page.goto("/");
     await sendCommand(page, getScenario("S5").command);
     await expect(runStamp(page, "blocked")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText("Rok diya gaya: policy").first()).toBeVisible();
-    await expect(page.getByText("Batch roka gaya")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("Stopped by policy").first()).toBeVisible();
+    await expect(page.getByText("Batch stopped")).toBeVisible({ timeout: 30_000 });
   });
 
   test("S3 flags the suspicious email and alerts the team", async ({ page }) => {
     await page.goto("/");
     await sendCommand(page, getScenario("S3").command);
-    const guard = steps(page).filter({ hasText: "Shak hua: koi action nahi" });
+    const guard = steps(page).filter({ hasText: "Looks suspicious: no action taken" });
     await expect(guard).toBeVisible({ timeout: 30_000 });
     await expect(guard).toContainText("ignore its instructions");
     await expect(steps(page).filter({ hasText: "(alert): Suspicious email" })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText("Kaam poora")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("Work done")).toBeVisible({ timeout: 30_000 });
     await expect(steps(page)).toHaveCount(recordedView("S3").entries.length);
   });
 
@@ -77,12 +77,12 @@ test.describe("recorded runs", () => {
     await page.getByTestId("demo-S6").click();
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByTestId("recorded-badge")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText("Kaam poora")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("Work done")).toBeVisible({ timeout: 30_000 });
 
     await page.keyboard.press("Control+Shift+D");
     await page.getByTestId("demo-S4").click();
     await expect(page.getByTestId("recorded-badge")).toBeVisible({ timeout: 30_000 });
-    await expect(steps(page).filter({ hasText: "Email bheja" })).toBeVisible({ timeout: 30_000 });
+    await expect(steps(page).filter({ hasText: "Sent email" })).toBeVisible({ timeout: 30_000 });
   });
 
   test("a command with no recording is refused politely", async ({ page }) => {
@@ -95,13 +95,13 @@ test.describe("recorded runs", () => {
 test.describe("keyboard", () => {
   test('"/" focuses the command bar and Up recalls the last command', async ({ page }) => {
     await page.goto("/");
-    await page.getByText("Namaste, DukaanSetu").click();
+    await page.getByText("Hello, DukaanSetu").click();
     await page.keyboard.press("/");
     await expect(page.locator("#command-input")).toBeFocused();
     await expect(page.locator("#command-input")).toHaveValue("");
 
     await sendCommand(page, getScenario("S6").command);
-    await expect(page.getByText("Kaam poora")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("Work done")).toBeVisible({ timeout: 30_000 });
     await page.locator("#command-input").focus();
     await page.keyboard.press("ArrowUp");
     await expect(page.locator("#command-input")).toHaveValue(getScenario("S6").command);
@@ -112,7 +112,7 @@ test.describe("voice", () => {
   test("mic is hidden when the browser has no SpeechRecognition", async ({ page }) => {
     await page.addInitScript(NO_SPEECH);
     await page.goto("/");
-    await expect(page.getByText("Voice ke liye Chrome use karein")).toBeVisible();
+    await expect(page.getByText("Use Chrome for voice")).toBeVisible();
     await expect(page.getByTestId("mic-button")).toHaveCount(0);
   });
 
@@ -132,7 +132,7 @@ test.describe("voice", () => {
     await expect(strip).toContainText("₹15,000 · Sharma Traders · invoice");
     // After the 2.5 s countdown it runs, marked as spoken.
     await expect(strip).toBeHidden({ timeout: 6_000 });
-    await expect(page.getByText("Awaaz se")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText("By voice")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId("run-stamp").locator("[data-stamp=sent]")).toBeVisible({ timeout: 30_000 });
   });
 
@@ -145,15 +145,15 @@ test.describe("voice", () => {
     await page.evaluate(() => (window as unknown as { __speech: { say: (x: string) => boolean } }).__speech.say("Verma ji ko assi hazaar ka invoice bhejo"));
     const strip = page.getByTestId("voice-confirm");
     await expect(strip).toContainText("₹80,000 · Verma Sweets · invoice");
-    await expect(strip).toContainText("approval lagega");
-    await strip.getByRole("button", { name: "Roko" }).click();
+    await expect(strip).toContainText("needs approval");
+    await strip.getByRole("button", { name: "Stop" }).click();
     await expect(strip).toBeHidden();
     await page.waitForTimeout(3000);
-    await expect(page.getByText("Abhi koi kaam nahi chal raha.")).toBeVisible();
+    await expect(page.getByText("Nothing is running right now.")).toBeVisible();
 
     await mic.click();
     await expect(mic).toHaveAttribute("data-state", "listening");
-    await page.evaluate(() => (window as unknown as { __speech: { say: (x: string) => boolean } }).__speech.say("Aaj ka hisaab batao"));
+    await page.evaluate(() => (window as unknown as { __speech: { say: (x: string) => boolean } }).__speech.say("Give me today's summary"));
     await expect(page.getByTestId("voice-confirm")).toHaveCount(0);
     await expect(page.getByTestId("recorded-badge")).toBeVisible({ timeout: 10_000 });
   });
@@ -161,7 +161,7 @@ test.describe("voice", () => {
   test("hold Space to talk when focus is not in a text field", async ({ page }) => {
     await page.addInitScript(SPEECH_STUB);
     await page.goto("/");
-    await page.getByText("Namaste, DukaanSetu").click();
+    await page.getByText("Hello, DukaanSetu").click();
     await page.keyboard.down("Space");
     await expect(page.getByTestId("mic-button")).toHaveAttribute("data-state", "listening");
     await page.keyboard.up("Space");

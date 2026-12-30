@@ -9,12 +9,13 @@ import { getEnv } from "../env";
 import { niyamFromEnv } from "../gst/niyam";
 import type { RunEvent, RunEventDraft } from "../events";
 import { getApprovalStore } from "../guardrails/approvals";
+import { forOwner } from "../i18n/owner";
 import { explainLive } from "../guardrails/live";
 import { getIntegrations } from "../integrations";
 import type { Integrations } from "../integrations/types";
 import { currentShop, tenantDb } from "../tenant";
 import { AGENT_PROVIDER_OPTIONS, AllModelsFailedError, createFallbackModel, modelCandidatesFromEnv, type FallbackModel } from "./model";
-import { buildSystemPrompt, detectOwnerLanguage, MAX_SPEAK_WORDS, MAX_STEPS } from "./prompt";
+import { buildSystemPrompt, MAX_SPEAK_WORDS, MAX_STEPS } from "./prompt";
 import { createAgentTools, createRunState, type AgentRunState, type AgentToolName, type ApprovalDeps } from "./tools";
 
 /**
@@ -80,11 +81,11 @@ export function clampWords(text: string, max = MAX_SPEAK_WORDS): string {
  */
 export function summaryFromState(state: AgentRunState): string | null {
   const parts = [...state.facts, ...state.moneyActions];
-  if (state.blocked) parts.push(`policy ne roka (${state.blocked.policyId})`);
-  if (state.approvalStopped) parts.push(`${state.approvalStopped.client} ka invoice ${state.approvalStopped.status === "denied" ? "approve nahi hua" : "approval ke bina expire hua"}`);
-  if (state.alerts.size) parts.push(`${state.alerts.size} Slack alert bheja`);
-  if (state.slackUpdates) parts.push("team ko Slack par update kiya");
-  return parts.length ? `Ho gaya: ${parts.join("; ")}.` : null;
+  if (state.blocked) parts.push(`stopped by a rule (${state.blocked.policyId})`);
+  if (state.approvalStopped) parts.push(`${state.approvalStopped.client}: the invoice ${state.approvalStopped.status === "denied" ? "was not approved" : "expired without approval"}`);
+  if (state.alerts.size) parts.push(`${state.alerts.size} Slack alert sent`);
+  if (state.slackUpdates) parts.push("team told in Slack");
+  return parts.length ? `Done: ${parts.join("; ")}.` : null;
 }
 
 function firstSentence(text: string): string {
@@ -199,7 +200,6 @@ async function run(req: RunRequest, opts: RunOptions): Promise<RunResult> {
         businessName: shop.name,
         approvalThresholdInr: shop.approvalThresholdInr,
         opsChannel: shop.slackOps,
-        language: detectOwnerLanguage(text),
         gstLookup: gst !== null,
       }),
       prompt: text,
@@ -230,7 +230,7 @@ async function run(req: RunRequest, opts: RunOptions): Promise<RunResult> {
       return done(null, modelLabel());
     }
     const speak = clampWords(state.final?.speak ?? firstSentence(reply));
-    emit({ type: "speak", text: speak });
+    emit({ type: "speak", text: forOwner(speak) });
     emit({ type: "final", summary: reply });
     return done(reply, modelLabel());
   } catch (err) {
@@ -244,7 +244,7 @@ async function run(req: RunRequest, opts: RunOptions): Promise<RunResult> {
       if (partial) {
         // Tools already acted: report what really happened instead of hiding it behind an error.
         emit({ type: "error", recoverable: true, message: "AI models busy ho gaye, isliye aakhri jawab Bahi ne khud likha." });
-        emit({ type: "speak", text: clampWords(partial) });
+        emit({ type: "speak", text: forOwner(clampWords(partial)) });
         emit({ type: "final", summary: partial });
         return done(partial, null);
       }

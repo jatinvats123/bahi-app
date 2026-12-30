@@ -79,9 +79,9 @@ export function DemoControls({
       if (res.ok) {
         toast.show({ tone: "success", title: "Demo data reset", body: body?.message });
         router.refresh();
-      } else toast.show({ tone: "error", title: "Reset nahi hua", body: body?.error ?? `Server ne mana kiya (${res.status}).` });
+      } else toast.show({ tone: "error", title: "Could not reset", body: body?.error ?? `The server refused (${res.status}).` });
     } catch {
-      toast.show({ tone: "error", title: "Reset nahi hua", body: "Server tak pahunch nahi paaye.", action: { label: "Dobara koshish", onClick: () => void reset() } });
+      toast.show({ tone: "error", title: "Could not reset", body: "The server could not be reached.", action: { label: "Try again", onClick: () => void reset() } });
     } finally {
       setResetting(false);
     }
@@ -107,21 +107,21 @@ export function DemoControls({
               <h2 id="demo-title" className="font-serif text-lg text-ink">
                 Demo controls
               </h2>
-              <p className="mt-0.5 text-[12.5px] text-ink-soft">Ctrl+Shift+D se khulta aur band hota hai.</p>
+              <p className="mt-0.5 text-[12.5px] text-ink-soft">Ctrl+Shift+D opens and closes this.</p>
             </div>
-            <button type="button" onClick={close} aria-label="Band karo" className="-m-1 rounded p-1 text-ink-faint-text hover:text-ink">
+            <button type="button" onClick={close} aria-label="Close" className="-m-1 rounded p-1 text-ink-faint-text hover:text-ink">
               <XIcon size={18} aria-hidden />
             </button>
           </div>
 
           <div className="mt-3 flex flex-wrap gap-1.5">
             {mode === "mock" ? <Chip tone="pending">Swytchcode: mock data</Chip> : <Chip tone="paid">Swytchcode: live sandbox</Chip>}
-            {agentMode === "replay" ? <Chip tone="approval">Agent: recorded runs</Chip> : <Chip tone={modelReady ? "paid" : "blocked"}>{modelReady ? "Agent: live model" : "Agent: model key nahi"}</Chip>}
-            <Chip tone={voiceIn ? "paid" : "neutral"}>{voiceIn ? "Mic: chalu" : "Mic: is browser mein nahi"}</Chip>
-            <Chip mono>{voiceOut ? (voiceName ? `Awaaz: ${voiceName.replace(/^Microsoft |^Google /, "").slice(0, 24)}` : "Awaaz: default") : "Awaaz: nahi"}</Chip>
+            {agentMode === "replay" ? <Chip tone="approval">Agent: recorded runs</Chip> : <Chip tone={modelReady ? "paid" : "blocked"}>{modelReady ? "Agent: live model" : "Agent: no model key"}</Chip>}
+            <Chip tone={voiceIn ? "paid" : "neutral"}>{voiceIn ? "Mic: on" : "Mic: not in this browser"}</Chip>
+            <Chip mono>{voiceOut ? (voiceName ? `Voice: ${voiceName.replace(/^Microsoft |^Google /, "").slice(0, 24)}` : "Voice: default") : "Voice: none"}</Chip>
           </div>
 
-          <p className="mt-4 text-[12.5px] font-semibold text-ink-soft">Scenario chalao</p>
+          <p className="mt-4 text-[12.5px] font-semibold text-ink-soft">Run a scenario</p>
           <ul className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
             {SCENARIOS.map((s) => (
               <li key={s.id}>
@@ -141,11 +141,11 @@ export function DemoControls({
 
           <div className="mt-4 flex items-center justify-between gap-3 border-t border-rule pt-3">
             <p className="text-[12.5px] text-ink-soft">
-              {publicDemo ? "Public demo: reset band hai." : mode === "mock" ? "Mock ledger, inbox aur invoices fixtures se dobara." : "Live data reset nahi hota."}
+              {publicDemo ? "Public demo: reset is off." : mode === "mock" ? "Puts the sample ledger, inbox and invoices back." : "Live data is never reset."}
             </p>
             <Button size="sm" onClick={() => void reset()} disabled={resetting || mode !== "mock" || publicDemo}>
               <ArrowCounterClockwiseIcon size={14} weight="bold" aria-hidden />
-              {resetting ? "Reset ho raha hai" : "Reset demo data"}
+              {resetting ? "Resetting" : "Reset demo data"}
             </Button>
           </div>
         </motion.div>

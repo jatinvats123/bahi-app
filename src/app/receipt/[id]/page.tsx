@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/lib/brand";
 import { CheckIcon, SealCheckIcon, SealWarningIcon, XIcon } from "@phosphor-icons/react/ssr";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -24,7 +25,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
   const outcome = OUTCOME[r.outcome];
   const proof: [string, string][] = [
     ...r.facts.map((f): [string, string] => [f.label, f.value]),
-    ...(r.rule ? ([["Stopped by", r.rule.by === "swytchcode" ? "Swytchcode policy" : "Bahi's own check"], ["Rule", r.rule.id]] as [string, string][]) : []),
+    ...(r.rule ? ([["Stopped by", r.rule.by === "swytchcode" ? "Swytchcode policy" : `${APP_NAME}'s own check`], ["Rule", r.rule.id]] as [string, string][]) : []),
     ...(r.kind === "attack" || r.kind === "action" ? ([["Exit code", r.exitCode === null ? "none, no Swytchcode call was needed" : String(r.exitCode)]] as [string, string][]) : []),
     ...(r.reached === null ? [] : ([["Reached the provider", r.reached ? "yes" : "no"]] as [string, string][])),
     ["Run on", r.mode === "live" ? "live test accounts" : "mock data"],

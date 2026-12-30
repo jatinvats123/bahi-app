@@ -113,7 +113,7 @@ async function runJob(db: Db, io: Integrations, kind: string, key: string, paylo
       if (!row || !inv || tenantId() === GUEST_SHOP) return DONE;
       await addJobOnce(db, { kind: "receipt.send", key: `receipt:${p.paymentId}`, payload: { invoiceId: p.invoiceId, paymentId: p.paymentId, amountPaise: p.amountPaise } });
       const copy = await copyToNotion(io, inv);
-      const slack = !(await isConnected("slack", db)) ? null : await io.slack.postOps(`Payment aaya: ${inv.clientName} ${formatINR(p.amountPaise / 100)} (${inv.id}). ${inv.status === "paid" ? "Poora paid." : `Baaki ${formatINR(inv.amountInr - inv.paidInr)}.`}`);
+      const slack = !(await isConnected("slack", db)) ? null : await io.slack.postOps(`Payment received: ${inv.clientName} ${formatINR(p.amountPaise / 100)} (${inv.id}). ${inv.status === "paid" ? "Paid in full." : `Still open: ${formatINR(inv.amountInr - inv.paidInr)}.`}`);
       if (copy || slack?.ok === false) console.warn("[jobs] payment recorded, but not everyone was told:", copy, slack?.ok === false ? slack.error.message : "");
       return DONE;
     }

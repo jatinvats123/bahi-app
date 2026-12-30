@@ -28,7 +28,7 @@ export async function getLedger(now: Date = new Date()): Promise<LedgerData> {
     return { source: getEnv().SWYTCH_MODE === "mock" ? "fixtures" : "live", invoices };
   } catch (e) {
     console.error("[ledger] database read failed", e);
-    return { source: "unavailable", invoices: [], problem: "Database tak pahunch nahi paaye. DATABASE_URL aur Postgres check karein." };
+    return { source: "unavailable", invoices: [], problem: "The database could not be reached. Check DATABASE_URL and Postgres." };
   }
 }
 

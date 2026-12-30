@@ -1,4 +1,5 @@
 import "server-only";
+import { APP_NAME } from "../brand";
 import { and, eq } from "drizzle-orm";
 import { runAgent, newRunId } from "../agent/orchestrator";
 import type { Db } from "../db/client";
@@ -87,7 +88,7 @@ export async function runWhatsappIn(db: Db, io: Integrations, messageId: string,
       if (read.kind === "invoice") {
         const draft = await toDraft(read, media.type.startsWith("audio/") ? "voice" : "photo", now);
         await saveDraft(db, draft);
-        return say(draftReady(draft) ? `${forOwner(readBack(draft))}\nShall I send it? (yes / no)` : `${forOwner(readBack(draft))}\nPlease correct it in Bahi first: ${getEnv().BAHI_PUBLIC_URL}`);
+        return say(draftReady(draft) ? `${forOwner(readBack(draft))}\nShall I send it? (yes / no)` : `${forOwner(readBack(draft))}\nPlease correct it in ${APP_NAME} first: ${getEnv().BAHI_PUBLIC_URL}`);
       }
       order = read.transcript;
     } catch (e) {
@@ -99,7 +100,7 @@ export async function runWhatsappIn(db: Db, io: Integrations, messageId: string,
   // A yes in a chat can be typed by anyone holding the phone, so money is only approved with the signed-in link.
   const waiting = (await getApprovalStore().list()).filter((a) => a.status === "pending");
   if (waiting.length && /^(haan|han|ha|yes|y|ok|theek hai|approved?|approve (?:kar|karo|kar do|it)|manzoor|haa|haan (?:kar|bhej) do|bhej do)[.! ]*$/i.test(order.trim())) {
-    return say(`${waiting[0]!.client}, ${formatINR(waiting[0]!.amountInr)}: a "yes" here does not approve it. Open the link I sent and approve there, or in Bahi: ${getEnv().BAHI_PUBLIC_URL}`);
+    return say(`${waiting[0]!.client}, ${formatINR(waiting[0]!.amountInr)}: a "yes" here does not approve it. Open the link I sent and approve there, or in ${APP_NAME}: ${getEnv().BAHI_PUBLIC_URL}`);
   }
 
   const word = order.trim().toLowerCase().replace(/[.! ]+$/, "");
@@ -108,8 +109,8 @@ export async function runWhatsappIn(db: Db, io: Integrations, messageId: string,
     const open = await latestDraft(db);
     if (!open) return say("Nothing is waiting for a yes or no right now.");
     const d = open.payload as Draft;
-    if (agreed && d.warning) return say(`${forOwner(d.warning)} So please open it in Bahi and send it there: ${getEnv().BAHI_PUBLIC_URL}`);
-    if (agreed && !draftReady(d)) return say(`The client or the amount is not clear in this draft. Please correct it in Bahi: ${getEnv().BAHI_PUBLIC_URL}`);
+    if (agreed && d.warning) return say(`${forOwner(d.warning)} So please open it in ${APP_NAME} and send it there: ${getEnv().BAHI_PUBLIC_URL}`);
+    if (agreed && !draftReady(d)) return say(`The client or the amount is not clear in this draft. Please correct it in ${APP_NAME}: ${getEnv().BAHI_PUBLIC_URL}`);
     const r = await answerDecision(db, io, open.id, agreed ? { answer: "yes", draft: { clientId: d.clientId!, amountInr: d.amountInr!, description: d.description, dueOn: d.dueOn } } : { answer: "no" }, { role: "owner" }, now);
     return say(r.message);
   }
@@ -119,6 +120,6 @@ export async function runWhatsappIn(db: Db, io: Integrations, messageId: string,
     const persister = createRunPersister();
     const r = await runAgent({ text: order, source: media ? "voice" : "text", by: "owner" }, { runId: newRunId(), integrations: io, db, onEvent: (e) => persister.add(e) });
     await persister.flush();
-    await say(r.reply ?? "This was not completed. Please look at Activity in Bahi.");
+    await say(r.reply ?? `This was not completed. Please look at Activity in ${APP_NAME}.`);
   })().catch((e: unknown) => console.error("[whatsapp] owner's order failed", e));
 }

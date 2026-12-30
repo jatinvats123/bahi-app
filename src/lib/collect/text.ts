@@ -6,6 +6,7 @@ import type { ReminderKind } from "./schedule";
  * never a threat and never a word that shames. Pure module.
  */
 
+/** "hinglish" is what a customer may write in; Bahi answers those customers in English. */
 export type Language = "hinglish" | "english" | "hindi";
 export const MAX_WORDS = 60;
 
@@ -30,27 +31,20 @@ const day = (key: string) => formatDateIST(`${key}T12:00:00+05:30`);
 type Kind = Exclude<ReminderKind, "manual"> | "invoice" | "receipt";
 type Line = (f: MessageFacts & { amt: string; due: string; when: string; parts: string }) => string;
 
+const ENGLISH: Record<Kind, Line> = {
+  invoice: (f) => `Hello ${f.name}, here is the bill for ${f.work}: ${f.amt}, due ${f.due} (${f.invoiceId}). You can pay by UPI, card or netbanking with the link below.`,
+  receipt: (f) => `Hello ${f.name}, we have received ${f.amt} (${f.invoiceId}). Thank you! Receipt: ${f.receiptUrl}`,
+  polite: (f) => `Hello ${f.name}, ${f.amt} for ${f.work} was due on ${f.due} (${f.invoiceId}). Could you please take a look today? If you have already paid, just let us know.`,
+  firm: (f) => `Hello ${f.name}, ${f.amt} for ${f.work} is still open; it was due on ${f.due} (${f.invoiceId}). Please tell us which day we can expect it.`,
+  final: (f) => `Hello ${f.name}, ${f.amt} on ${f.invoiceId} has been open since ${f.due}. Please pay it this week. If something is wrong, tell us and we will work it out together.`,
+  notice: (f) => `Hello ${f.name}, we have sent you a formal notice about ${f.amt} on ${f.invoiceId}. Please read it and reply. If anything looks wrong, tell us and we will correct it.`,
+  followup: (f) => `Hello ${f.name}, you had mentioned paying on ${f.when}. ${f.amt} for ${f.work} still shows as open (${f.invoiceId}). If you have already paid, just let us know.`,
+  plan: (f) => `Hello ${f.name}, you can pay the balance on ${f.invoiceId} in parts: ${f.parts}. The link below accepts part payments. Please tell us if this works for you.`,
+};
+
 const TEXT: Record<Language, Record<Kind, Line>> = {
-  hinglish: {
-    invoice: (f) => `Namaste ${f.name}, ${f.work} ka ${f.amt} ka bill (${f.invoiceId}), due ${f.due}. Neeche ke link se UPI, card ya netbanking se de sakte hain.`,
-    receipt: (f) => `Namaste ${f.name}, ${f.amt} mil gaye (${f.invoiceId}). Dhanyavaad! Raseed: ${f.receiptUrl}`,
-    polite: (f) => `Namaste ${f.name}, ${f.work} ka ${f.amt} ${f.due} ko due tha (${f.invoiceId}). Ho sake to aaj dekh lijiye. Bhej diya ho to bata dijiye.`,
-    firm: (f) => `Namaste ${f.name}, ${f.work} ka ${f.amt} abhi baaki hai, due ${f.due} tha (${f.invoiceId}). Kripya batayein kis din tak ho jayega.`,
-    final: (f) => `Namaste ${f.name}, ${f.invoiceId} ka ${f.amt} ${f.due} se baaki hai. Kripya is hafte payment kar dijiye. Koi dikkat ho to batayein, milkar raasta nikalenge.`,
-    notice: (f) => `Namaste ${f.name}, ${f.invoiceId} ke ${f.amt} ke baare mein ek formal notice bheja hai. Kripya dekhkar jawab dijiye. Kuch galat lage to batayein, hum theek karenge.`,
-    followup: (f) => `Namaste ${f.name}, aapne ${f.when} ko payment ki baat kahi thi. ${f.work} ka ${f.amt} abhi baaki dikh raha hai (${f.invoiceId}). Bhej diya ho to bata dijiye.`,
-    plan: (f) => `Namaste ${f.name}, ${f.invoiceId} ka baaki hisson mein de sakte hain: ${f.parts}. Neeche wale link se hissa bhi de sakte hain. Theek hai to batayein.`,
-  },
-  english: {
-    invoice: (f) => `Hello ${f.name}, here is the bill for ${f.work}: ${f.amt}, due ${f.due} (${f.invoiceId}). You can pay by UPI, card or netbanking with the link below.`,
-    receipt: (f) => `Hello ${f.name}, we have received ${f.amt} (${f.invoiceId}). Thank you! Receipt: ${f.receiptUrl}`,
-    polite: (f) => `Hello ${f.name}, ${f.amt} for ${f.work} was due on ${f.due} (${f.invoiceId}). Could you please take a look today? If you have already paid, just let us know.`,
-    firm: (f) => `Hello ${f.name}, ${f.amt} for ${f.work} is still open; it was due on ${f.due} (${f.invoiceId}). Please tell us which day we can expect it.`,
-    final: (f) => `Hello ${f.name}, ${f.amt} on ${f.invoiceId} has been open since ${f.due}. Please pay it this week. If something is wrong, tell us and we will work it out together.`,
-    notice: (f) => `Hello ${f.name}, we have sent you a formal notice about ${f.amt} on ${f.invoiceId}. Please read it and reply. If anything looks wrong, tell us and we will correct it.`,
-    followup: (f) => `Hello ${f.name}, you had mentioned paying on ${f.when}. ${f.amt} for ${f.work} still shows as open (${f.invoiceId}). If you have already paid, just let us know.`,
-    plan: (f) => `Hello ${f.name}, you can pay the balance on ${f.invoiceId} in parts: ${f.parts}. The link below accepts part payments. Please tell us if this works for you.`,
-  },
+  hinglish: ENGLISH,
+  english: ENGLISH,
   hindi: {
     invoice: (f) => `नमस्ते ${f.name}, ${f.work} का ${f.amt} का बिल (${f.invoiceId}), तारीख ${f.due}। नीचे के लिंक से UPI, कार्ड या नेटबैंकिंग से दे सकते हैं।`,
     receipt: (f) => `नमस्ते ${f.name}, ${f.amt} मिल गए (${f.invoiceId})। धन्यवाद! रसीद: ${f.receiptUrl}`,
@@ -65,16 +59,16 @@ const TEXT: Record<Language, Record<Kind, Line>> = {
 
 /** The first message in a chat a customer has just joined. */
 export const WELCOME: Record<Language, (name: string, business: string) => string> = {
-  hinglish: (name, business) => `Namaste ${name}, ${business} ke bill aur raseed ab yahan aayenge. Kuch bhi ho to yahin jawab dein.`,
+  hinglish: (name, business) => WELCOME.english(name, business),
   english: (name, business) => `Hello ${name}, bills and receipts from ${business} will now come here. You can reply here any time.`,
   hindi: (name, business) => `नमस्ते ${name}, ${business} के बिल और रसीद अब यहाँ आएंगे। कुछ भी हो तो यहीं जवाब दें।`,
 };
 
 /** The button under a message with a payment link, where a chat has buttons. */
-const PAY_BUTTON: Record<Language, string> = { hinglish: "Payment karein", english: "Pay now", hindi: "भुगतान करें" };
+const PAY_BUTTON: Record<Language, string> = { hinglish: "Pay now", english: "Pay now", hindi: "भुगतान करें" };
 export const payButton = (lang: Language, url: string | null | undefined) => (url ? { text: PAY_BUTTON[lang], url } : undefined);
 
-const PAY: Record<Language, string> = { hinglish: "Payment link:", english: "Pay here:", hindi: "भुगतान लिंक:" };
+const PAY: Record<Language, string> = { hinglish: "Pay here:", english: "Pay here:", hindi: "भुगतान लिंक:" };
 
 export function wordCount(text: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;

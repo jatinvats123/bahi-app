@@ -68,7 +68,7 @@ const ERROR_COPY: Record<string, string> = {
 };
 
 export function voiceErrorCopy(code: string): string {
-  return ERROR_COPY[code] ?? "Awaaz samajh nahi paaye. Dobara bolein ya type karein.";
+  return ERROR_COPY[code] ?? "Could not understand that. Say it again or type it.";
 }
 
 export function useVoice(opts: { onInterim?: (text: string) => void; onFinal: (text: string) => void; onError?: (message: string, code: string) => void }) {

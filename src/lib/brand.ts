@@ -1,16 +1,12 @@
 /**
- * The only place the product name, tagline and wordmark live.
- * Import from here; never hardcode the name elsewhere.
+ * The only place the product name and tagline live. Import from here; never hardcode the name elsewhere.
+ * Interface texts still say "Bahi", the first name; the translator shows APP_NAME instead (i18n/core.ts).
  */
 export const brand = {
-  APP_NAME: "Bahi",
-  /** Devanagari wordmark, set in Tiro Devanagari Hindi. */
-  WORDMARK_HI: "बही",
-  TAGLINE: "Bol ke business chalao.",
-  DESCRIPTION:
-    "Voice-first AI operator for Indian small businesses. Invoices, payments, reminders and team updates, all through policy-checked Swytchcode actions.",
-  NAME_STORY:
-    "Named after the bahi-khata, the red cloth ledger Indian traders have kept for centuries.",
+  APP_NAME: "Sayso",
+  TAGLINE: "Nothing moves without your say-so.",
+  DESCRIPTION: "Sayso follows up on late bills for small businesses, politely, and never moves money without the owner's yes.",
+  NAME_STORY: "To act on someone's say-so is to act with their permission.",
 } as const;
 
-export const { APP_NAME, WORDMARK_HI, TAGLINE } = brand;
+export const { APP_NAME, TAGLINE } = brand;

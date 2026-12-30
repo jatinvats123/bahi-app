@@ -1,4 +1,5 @@
 import "server-only";
+import { APP_NAME } from "../brand";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { customers, messages, replies, type ReplyRow } from "../db/schema";
@@ -56,7 +57,7 @@ export async function handleReply(db: Db, io: Integrations, r: IncomingReply, cl
   if (language) await db.update(customers).set({ language }).where(ownCustomer(r.customerId));
 
   const signals = suspiciousSignals("", r.text);
-  if (signals.length) await raiseAlert({ what: "Give Bahi orders in a customer's message", rule: "bahi-words-approve-nothing", by: "bahi", reason: `The message ${signals.join(", and ")}. A message approves nothing and moves no money.`, source: "A customer's message", input: r.text, key: `reply:${r.id}` });
+  if (signals.length) await raiseAlert({ what: `Give ${APP_NAME} orders in a customer's message`, rule: "bahi-words-approve-nothing", by: "bahi", reason: `The message ${signals.join(", and ")}. A message approves nothing and moves no money.`, source: "A customer's message", input: r.text, key: `reply:${r.id}` });
 
   const bill = await billFor(db, r);
   const read = await classifyReply(r.text, { sentAt: r.at, classifier });

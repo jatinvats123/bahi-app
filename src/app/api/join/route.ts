@@ -5,7 +5,7 @@ import { joinShop } from "@/lib/store/shops";
 
 export const runtime = "nodejs";
 
-const SAID = { bad_invite: "Ye link purana ho gaya ya use ho chuka hai. Owner se naya link maangein.", already_member: "Aap pehle se ek dukaan mein hain." };
+const SAID = { bad_invite: "This link is too old or was already used. Ask the owner for a new one.", already_member: "You already belong to a shop." };
 
 /** POST /api/join { invite } -> a signed-in person joins a shop as staff. */
 export async function POST(request: Request): Promise<Response> {

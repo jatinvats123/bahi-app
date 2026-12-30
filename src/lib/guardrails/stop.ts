@@ -1,4 +1,5 @@
 import "server-only";
+import { APP_NAME } from "../brand";
 import { getSettings } from "../store/settings";
 import type { ExecError } from "../swytch/errors";
 import type { ToolDef } from "../swytch/tools";
@@ -19,7 +20,7 @@ export async function stopProblem(def: Pick<ToolDef, "mutating"> | undefined): P
   if ((def && !def.mutating) || isTellingOwner()) return null;
   try {
     if (!(await getSettings(tenantDb())).stopped) return null;
-    return { kind: "policy_blocked", policyId: STOP_ID, message: "Emergency stop is on. Nothing is sent and no money moves until the owner starts Bahi again." };
+    return { kind: "policy_blocked", policyId: STOP_ID, message: `Emergency stop is on. Nothing is sent and no money moves until the owner starts ${APP_NAME} again.` };
   } catch (e) {
     console.error("[stop] the switch could not be read", e);
     return { kind: "policy_blocked", policyId: STOP_ID, message: "The emergency stop could not be read, so nothing was sent." };

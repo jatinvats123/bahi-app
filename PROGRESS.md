@@ -12,6 +12,27 @@ Running log across phases. Update at the end of every phase (see CLAUDE.md secti
 - [-] 6. Laya System-1 layer (optional): **skipped** by decision (26 Sep); Laya removed from UI, env and docs
 - [x] **7. Demo hardening and submission** (26 Sep 2026): `demo:reset`, failure drills, network hardening, README + architecture diagram, runbook, pitch; S1-S6 verified live after a reset
 
+## Final name Sayso (31 Dec 2026)
+
+- Emails, chat replies, owner alerts, the attack lab and the AI's own instructions now say Sayso (`brand.ts`). The inbox search leaves out alerts under both names.
+- Kept on purpose: policy ids, the Gmail label `Bahi/Processed`, the Notion title "Bahi Ledger", the Tally ledger "Bahi Receipts", the approval memo a policy looks for, and the Slack channel. Renaming them would break rules or existing data.
+- Money Calendar: days without money are narrow, and a narrow space shows the list, so names and amounts are no longer cut.
+- Not done: README, repository visibility, submission.
+
+## English only (28 Dec 2026)
+
+- Nothing shown, spoken or sent is Hinglish any more. The Hinglish language choice is gone (an old cookie falls back to English); Hindi stays as a choice, and sentences without a Hindi version show in English.
+- The Hinglish keys in the code stay, they are never shown. Commands and customer replies in Hinglish are still understood; the answer is always English. Customers stored as "hinglish" get the English texts.
+- Recorded runs and sample data were translated: steps, timings and results are as recorded (noted in `fixtures/runs/index.json`). `public/attack/voice.wav` was recorded again in English.
+- Browser tests run in English. Not done: README and docs, the approved WhatsApp templates at Twilio, the live server.
+
+## New look, landing page and Money Calendar (28 Dec 2026)
+
+- **Why**: Holiday Hacks asks for a startup, so the app now leads with getting paid. Checked against similar apps: myCashflo does nearly the same job, so the owner's yes is what sets this apart.
+- **Done**: name shown as Sayso (provisional, `src/lib/brand.ts`), green, pink and gold theme, Baloo 2 headings, landing page at `/` for signed-out visitors, mascot film (`public/mascot/`), headline and Money Calendar on the home page.
+- **Decisions**: interface texts keep "Bahi" as the key and the translator shows the brand name. Internal ids, policy names, database, emails and chat messages still say Bahi.
+- **Open**: emails, chat messages, README and submission text after the name is final; customer chat page; new README screenshots; the live server still runs the old build. Adaption training finished with a 50.5% win rate and is not tested on the 150 replies.
+
 ## Owner alerts by email (28 Dec 2026)
 
 - **Why**: Holiday Hacks, Swytchcode's suggested track "Break the agent" asks that every blocked or suspicious attempt emails the owner through Swytchcode's Gmail: what was tried, what stopped it, the words behind it. Bahi only had Slack.

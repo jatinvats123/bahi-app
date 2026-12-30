@@ -1,13 +1,14 @@
+import { APP_NAME } from "../brand";
+
 /**
  * Interface languages. The Hinglish text in the code is the key; src/locales/en.json and hi.json
- * hold the other two. A missing entry shows Hinglish, and `npm run check:text` lists it.
+ * hold what is shown: English, or Hindi if chosen. Hinglish itself is never shown; `npm run check:text` lists a missing entry.
  *
  * Sentences Bahi writes itself (reasons, decisions, steps) are stored in Hinglish with names and amounts
  * already in them. said.en.json has their patterns, "{1} se bheja", and they are translated when shown,
  * so older records turn English too.
  */
 export const LANGS = [
-  { id: "hinglish", label: "Hinglish", html: "hi-Latn" },
   { id: "en", label: "English", html: "en" },
   { id: "hi", label: "हिन्दी", html: "hi" },
 ] as const;
@@ -17,7 +18,7 @@ export type Vars = Record<string, string | number>;
 export type Translate = (text: string, vars?: Vars) => string;
 
 export const LANG_COOKIE = "bahi-lang";
-/** For anyone who has not chosen. Hinglish and Hindi are one click away. */
+/** For anyone who has not chosen, and for an old cookie that still says "hinglish". */
 export const DEFAULT_LANG: Lang = "en";
 
 export function toLang(v: string | null | undefined): Lang {
@@ -66,7 +67,7 @@ export function saidTranslator(patterns: Dictionary, dict: Dictionary): Said {
 export function translator(dict: Dictionary, patterns?: Dictionary): Translate {
   const said = patterns ? saidTranslator(patterns, dict) : null;
   return (text, vars) => {
-    const out = dict[text] ?? (said && !vars ? said(text) : text);
+    const out = (dict[text] ?? (said && !vars ? said(text) : text)).replace(/\bBahi\b/g, APP_NAME);
     return vars ? out.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole)) : out;
   };
 }
