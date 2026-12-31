@@ -215,7 +215,7 @@ export function createFallbackModel(
       const candidate = best ? candidates[best.index] : undefined;
       if (!best || !candidate) throw err;
       const ms = (best.retryMs ?? 0) + 250;
-      opts.onWait?.({ candidate, ms, message: `Sab models abhi busy hain. ${Math.ceil(ms / 1000)} second ruk ke ${candidate.label} se dobara koshish.` });
+      opts.onWait?.({ candidate, ms, message: `One moment, about ${Math.ceil(ms / 1000)} seconds.` });
       await sleep(ms, options.abortSignal);
       return chain(call, options, best.index);
     }

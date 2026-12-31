@@ -7,7 +7,7 @@ import { createIntegrations } from "../integrations";
 import { resetMockWorld } from "../integrations/mock/world";
 import { recordFromEvents } from "../run-record";
 import { foldRunEvents } from "../run-reducer";
-import { clampWords, runAgent, summaryFromState } from "./orchestrator";
+import { clampWords, cleanReply, runAgent, summaryFromState } from "./orchestrator";
 import { createRunState } from "./tools";
 import { FIRST_SHOP, setShopForProcess } from "../tenant";
 
@@ -121,6 +121,12 @@ describe("helpers", () => {
     const long = Array.from({ length: 30 }, (_, i) => `w${i}`).join(" ");
     expect(clampWords(long).split(" ")).toHaveLength(20);
     expect(clampWords("Sab theek hai.")).toBe("Sab theek hai.");
+  });
+
+  it("keeps the spoken line off the screen", () => {
+    expect(cleanReply("Invoice ₹200 sent to Rosewood Cafe.  \nSpeak: Invoice for ₹200 has been sent.")).toBe("Invoice ₹200 sent to Rosewood Cafe.");
+    expect(cleanReply("**Reply:** Done.\n**Speak:** Done.")).toBe("Done.");
+    expect(cleanReply("I will speak: to them")).toBe("I will speak: to them");
   });
 
   it("builds an honest summary from tool results when the model gives out", () => {
