@@ -110,8 +110,8 @@ test.describe("signed out", () => {
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Get paid. Skip the chasing.");
       await expect(page.getByRole("link", { name: "Try the live demo" })).toHaveAttribute("href", "/live");
       expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
-      await page.getByRole("button", { name: "Pause the animation" }).click();
-      await expect(page.getByRole("button", { name: "Play the animation" })).toBeVisible();
+      await expect(page.locator("video")).toBeVisible();
+      await expect(page.getByRole("button")).toHaveCount(0);
       await page.getByRole("link", { name: "Send it a fake refund" }).click();
       await expect(page).toHaveURL(/\/attack$/);
       console.check();
