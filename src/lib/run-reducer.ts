@@ -222,6 +222,8 @@ export function foldRunEvents(input: readonly RunEvent[]): RunView {
         view.entries.push({ key, seq: ev.seq, ts: ev.ts, kind: "intent", source: ev.source, label: ev.label, confidence: ev.confidence, ms: ev.ms });
         break;
       case "thinking":
+        // Older and recorded runs still carry "using the backup model". It says nothing about the owner's work.
+        if (/\bbackup (?:model|key)\b/i.test(ev.text)) break;
         view.entries.push({ key, seq: ev.seq, ts: ev.ts, kind: "thinking", text: ev.text });
         break;
       case "tool_call": {

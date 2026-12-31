@@ -88,6 +88,9 @@ export function summaryFromState(state: AgentRunState): string | null {
   return parts.length ? `Done: ${parts.join("; ")}.` : null;
 }
 
+/** A model that forgets the final_answer tool writes both fields as text: "...\nSpeak: ...". Only the reply is for the screen. */
+export const cleanReply = (text: string): string => text.replace(/^[\s*_]*reply[\s*_]*:[\s*_]*/i, "").replace(/\n[\s*_]*speak[\s*_]*:[\s\S]*$/i, "").trim();
+
 /** A small backup model sometimes ends with only a name. That says nothing, so what really happened is better. */
 const saysNothing = (text: string): boolean => text.trim().split(/\s+/).filter(Boolean).length < 4;
 
@@ -140,7 +143,8 @@ async function run(req: RunRequest, opts: RunOptions): Promise<RunResult> {
     model =
       opts.model ??
       createFallbackModel(modelCandidatesFromEnv(), {
-        onSwitch: (s) => emit({ type: "thinking", text: s.message }),
+        // Which model answers is our business, not the owner's: log only.
+        onSwitch: (s) => console.info("[agent]", s.message),
         onWait: (w) => emit({ type: "thinking", text: w.message }),
       });
   } catch {
@@ -226,7 +230,7 @@ async function run(req: RunRequest, opts: RunOptions): Promise<RunResult> {
       },
     });
 
-    const own = (state.final?.reply ?? result.text).trim();
+    const own = cleanReply(state.final?.reply ?? result.text);
     const facts = summaryFromState(state);
     const reply = saysNothing(own) && facts ? facts : own;
     if (!reply) {
