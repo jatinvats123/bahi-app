@@ -71,7 +71,6 @@ export function Landing() {
 
       <footer className="flex flex-wrap items-center gap-x-8 gap-y-3 border-t border-white/15 px-5 py-8 text-[16px] sm:px-10 xl:px-14">
         <Link href="/pricing" className="underline-offset-4 hover:underline">Pricing</Link>
-        <Link href="/status" className="underline-offset-4 hover:underline">Status</Link>
         <span className="text-[#cfe5da] sm:ml-auto">The demo uses Razorpay test payments. No real money moves.</span>
       </footer>
     </div>
