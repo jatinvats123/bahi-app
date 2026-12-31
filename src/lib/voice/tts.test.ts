@@ -37,6 +37,7 @@ describe("speakable", () => {
   it("reads rupee amounts naturally and skips ids", () => {
     expect(speakable("Aaj ₹1,85,000 milna baaki hai.")).toBe("Aaj 1,85,000 rupees milna baaki hai.");
     expect(speakable("Rs 15,000 ka invoice INV2-ZVZR-KJA3-Q8JY-39XF bheja")).toBe("15,000 rupees ka invoice invoice bheja");
+    expect(speakable("Done: the ₹100 bill for Rosewood Cafe sent on Telegram (INV-D46009DB); team told in Slack.")).toBe("Done: the 100 rupees bill for Rosewood Cafe sent on Telegram; team told in Slack.");
     expect(speakable("**Done**")).toBe("Done");
   });
 });

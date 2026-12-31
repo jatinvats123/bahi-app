@@ -457,7 +457,8 @@ export function createAgentTools(ctx: AgentToolContext) {
         }
         await updateInvoice(db, row.id, { status: "sent" });
         const copy = await mirror(row.id);
-        state.moneyActions.push(`Invoice ${row.id} ${formatINR(input.amountInr)} to ${client.name}`);
+        const how = via === "telegram" ? "sent on Telegram" : via === "whatsapp" ? "sent on WhatsApp" : via === "email" ? "sent by email" : "is ready";
+        state.moneyActions.push(`the ${formatINR(input.amountInr)} bill for ${client.name} ${how} (${row.id})`);
         const out = { ok: true, status: "sent", invoiceId: row.id, via: row.provider, client: client.name, amountInr: input.amountInr, description, due: row.dueOn, payUrl: issued.payUrl, ...(approvedBy ? { approvedBy } : {}), ...(via ? { sentBy: via } : {}), ...(shareYourself ? { emailed: false, hint: "No message went out (no chat or Gmail for this client). Say the link is ready and give payUrl to the owner to send themselves." } : {}), ...copy };
         state.invoices.set(intentKey, out);
         return out;
