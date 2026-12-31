@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Baloo_2, IBM_Plex_Mono, Manrope } from "next/font/google";
 import { headers } from "next/headers";
 import { connection } from "next/server";
+import { SampleBanner } from "@/components/home/SampleBanner";
 import { StoppedBanner } from "@/components/home/StoppedBanner";
 import { BottomBar, MobileTopBar } from "@/components/shell/BottomBar";
 import { DemoControls } from "@/components/shell/DemoControls";
@@ -73,6 +74,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                   {config.publicDemo ? <PublicDemoBanner /> : null}
                   <OfflineBanner />
                   <StoppedBanner />
+                  <SampleBanner />
                   <main id="main" className="ledger-paper min-h-[100dvh] pb-[calc(64px+env(safe-area-inset-bottom))] md:pb-0">
                     {children}
                   </main>

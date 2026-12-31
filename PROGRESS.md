@@ -12,6 +12,13 @@ Running log across phases. Update at the end of every phase (see CLAUDE.md secti
 - [-] 6. Laya System-1 layer (optional): **skipped** by decision (26 Sep); Laya removed from UI, env and docs
 - [x] **7. Demo hardening and submission** (26 Sep 2026): `demo:reset`, failure drills, network hardening, README + architecture diagram, runbook, pitch; S1-S6 verified live after a reset
 
+## Explore with sample data (31 Dec 2026)
+
+- **Why**: setup needs a Razorpay test account and a customer. A judge has neither, so they were stuck on step 2.
+- **Done**: "Explore with sample data" on setup steps 1 to 3 fills the visitor's own shop with made-up customers and bills and finishes the setup (`src/lib/store/sample.ts`, `POST /api/shop {do:"sample"}`). Every page of such a shop shows a "Sample data" banner. Never on top of real customers.
+- **Nothing can leave**: the sample customers have no email or phone, and no reminder is planned or sent for a sample bill (`isSample` in `collect/remind.ts`), also after real accounts are connected. Tested two weeks ahead.
+- **Not done**: a button that removes the sample data again.
+
 ## Final name Sayso (31 Dec 2026)
 
 - Emails, chat replies, owner alerts, the attack lab and the AI's own instructions now say Sayso (`brand.ts`). The inbox search leaves out alerts under both names.

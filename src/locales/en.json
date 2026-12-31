@@ -833,5 +833,14 @@
  "{got} aaj aaya.": "{got} came in today.",
  "{next} {day} ko aana hai.": "{next} is expected on {day}.",
  "{due} aana baaki hai.": "You are owed {due}.",
- "Abhi kisi se paisa lena baaki nahi.": "Nobody owes you money right now."
+ "Abhi kisi se paisa lena baaki nahi.": "Nobody owes you money right now.",
+ "Sample data.": "Sample data.",
+ "Ye customers aur bills banaye hue hain. Kisi ko kuch nahi jaata.": "These customers and bills are made up. Nothing is sent to anyone.",
+ "Asli test payment link dekhein": "See a real test payment link",
+ "Is dukaan mein pehle se customers hain, isliye sample data nahi dala.": "This shop already has customers, so no sample data was added.",
+ "Sample dukaan taiyaar hai.": "The sample shop is ready.",
+ "Sirf dekhna hai?": "Just looking around?",
+ "Razorpay ki zaroorat nahi. Hum banaye hue customers aur bills se bhari dukaan kholte hain. Isse kisi ko kuch nahi jaata.": "No Razorpay account needed. We open a shop filled with made-up customers and bills. Nothing is sent to anyone.",
+ "Dukaan ban rahi hai": "Opening the shop",
+ "Sample data se dekhein": "Explore with sample data"
 }
