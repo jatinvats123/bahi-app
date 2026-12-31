@@ -88,6 +88,9 @@ export function summaryFromState(state: AgentRunState): string | null {
   return parts.length ? `Done: ${parts.join("; ")}.` : null;
 }
 
+/** A small backup model sometimes ends with only a name. That says nothing, so what really happened is better. */
+const saysNothing = (text: string): boolean => text.trim().split(/\s+/).filter(Boolean).length < 4;
+
 function firstSentence(text: string): string {
   return text.split(/(?<=[.!?।])\s+|\n/)[0] ?? text;
 }
@@ -223,13 +226,16 @@ async function run(req: RunRequest, opts: RunOptions): Promise<RunResult> {
       },
     });
 
-    const reply = (state.final?.reply ?? (result.text.trim() || summaryFromState(state) || "")).trim();
+    const own = (state.final?.reply ?? result.text).trim();
+    const facts = summaryFromState(state);
+    const reply = saysNothing(own) && facts ? facts : own;
     if (!reply) {
       emit({ type: "error", recoverable: true, message: `Kaam ${MAX_STEPS} kadam mein poora nahi hua. Jo hua woh upar likha hai; baaki dobara bolo.` });
       emit({ type: "final", summary: "Kaam adhoora raha. Upar ke kadam dekhein." });
       return done(null, modelLabel());
     }
-    const speak = clampWords(state.final?.speak ?? firstSentence(reply));
+    const spoken = reply === own ? state.final?.speak : undefined;
+    const speak = clampWords(spoken && !(saysNothing(spoken) && facts) ? spoken : firstSentence(reply));
     emit({ type: "speak", text: forOwner(speak) });
     emit({ type: "final", summary: reply });
     return done(reply, modelLabel());

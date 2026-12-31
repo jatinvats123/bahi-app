@@ -41,6 +41,7 @@ export function speakable(text: string): string {
   return text
     .replace(/(?:₹|\bRs\.?\s?)\s?([\d,]+(?:\.\d+)?)/g, "$1 rupees")
     .replace(/\bINV2(?:-[A-Z0-9]{4}){4}\b/g, "invoice")
+    .replace(/\s*\(INV-[A-Z0-9-]+\)|\bINV-[A-Z0-9-]+/g, "")
     .replace(/[*_`#]/g, "")
     .replace(/\s+/g, " ")
     .trim();

@@ -101,6 +101,21 @@ describe("runAgent", () => {
   });
 });
 
+describe("a last answer that says nothing", () => {
+  it("is replaced by what really happened, on screen and spoken", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        toolStep([{ name: "create_and_send_invoice", input: { clientId: "cl_sharma", amountInr: 15000, amountPhrase: "15,000", description: "website redesign", dueInDays: 7 } }]),
+        toolStep([{ name: "final_answer", input: { reply: "Sharma Traders", speak: "Sharma Traders" } }]),
+      ],
+    });
+    const r = await runAgent({ text: "Send Sharma Traders an invoice for 15,000 for the website redesign", source: "text", by: "owner" }, { integrations: createIntegrations("mock"), db, model, onEvent: () => undefined });
+    const said = r.events.flatMap((e) => (e.type === "final" ? [e.summary] : e.type === "speak" ? [e.text] : []));
+    expect(said).toHaveLength(2);
+    for (const s of said) expect(s).toMatch(/^Done: the ₹15,000 bill for Sharma Traders sent .*INV-/);
+  });
+});
+
 describe("helpers", () => {
   it("clamps spoken text to 20 words", () => {
     const long = Array.from({ length: 30 }, (_, i) => `w${i}`).join(" ");
