@@ -1,7 +1,7 @@
 # Swytchcode policies for an Indian small business
 
-Eleven version-2 guard policies for an AI agent that bills with Razorpay payment links or PayPal and writes to customers by Gmail,
-WhatsApp (Twilio) and Slack. Swytchcode checks them before every call, so the agent cannot get around them.
+Twelve version-2 guard policies for an AI agent that bills with Razorpay payment links or PayPal and writes to customers by Gmail,
+WhatsApp (Twilio), Telegram and Slack. Swytchcode checks them before every call, so the agent cannot get around them.
 
 | Policy | What it does | Default |
 | --- | --- | --- |
@@ -16,6 +16,7 @@ WhatsApp (Twilio) and Slack. Swytchcode checks them before every call, so the ag
 | `block-large-refunds` | Stops large or full PayPal refunds | above ₹10,000 |
 | `email-known-clients-only` | Gmail only to listed customers | |
 | `whatsapp-known-numbers-only` | WhatsApp only to listed numbers | |
+| `telegram-known-chats-only` | Telegram only to chats that joined through the owner's one-time link | no chat is listed |
 
 ## Use it
 
@@ -34,8 +35,9 @@ const file = buildPoliciesFile({
   inrPerUsd: 83,
   allowedRecipients: [],
   allowedNumbers: [],
+  allowedChats: [],
   approvalMode: "native", // or "desk"
-  shops: [{ id: "shop_1", approvalThresholdInr: 20_000, refundBlockThresholdInr: 5_000, allowedRecipients: ["ravi@example.com"], allowedNumbers: ["+919812345678"] }],
+  shops: [{ id: "shop_1", approvalThresholdInr: 20_000, refundBlockThresholdInr: 5_000, allowedRecipients: ["ravi@example.com"], allowedNumbers: ["+919812345678"], allowedChats: ["123456789"] }],
 });
 ```
 
@@ -47,4 +49,4 @@ const file = buildPoliciesFile({
   `Bahi approval apr_...`, to the link's notes. Your code must write that stamp after a real approval, never the model.
 - **Email.** Gmail's `raw` field is base64, so the rule matches its beginning. Write the `To:` line first with `alignedToLine()`.
 - **PAN and Aadhaar** are not covered: `contains_pii` does not know them. Bahi checks them in code (`src/lib/guardrails/pii.ts`).
-- **Tool ids** for Razorpay and Twilio belong to the hand-written providers in `.swytchcode/integrations/`.
+- **Tool ids** for Razorpay, Twilio and Telegram belong to the hand-written providers in `.swytchcode/integrations/`.

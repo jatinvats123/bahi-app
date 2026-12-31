@@ -117,6 +117,16 @@ test.describe("signed out", () => {
       console.check();
     });
   }
+
+  test("every link on the landing page opens the page it names", async ({ page }) => {
+    await page.goto("/");
+    const hrefs = await page.locator('a[href^="/"]').evaluateAll((links) => [...new Set(links.map((a) => a.getAttribute("href")!))]);
+    expect(hrefs).toContain("/live");
+    for (const href of hrefs) {
+      await page.goto(href);
+      expect(new URL(page.url()).pathname, href).toBe(href);
+    }
+  });
 });
 
 test.describe("shell", () => {

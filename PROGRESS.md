@@ -17,7 +17,7 @@ Running log across phases. Update at the end of every phase (see CLAUDE.md secti
 - Emails, chat replies, owner alerts, the attack lab and the AI's own instructions now say Sayso (`brand.ts`). The inbox search leaves out alerts under both names.
 - Kept on purpose: policy ids, the Gmail label `Bahi/Processed`, the Notion title "Bahi Ledger", the Tally ledger "Bahi Receipts", the approval memo a policy looks for, and the Slack channel. Renaming them would break rules or existing data.
 - Money Calendar: days without money are narrow, and a narrow space shows the list, so names and amounts are no longer cut.
-- Not done: README, repository visibility, submission.
+- README says Sayso, names both refund rules for attack a, and has "What we learned". The policy pack lists all twelve policies and its sample code compiles. The landing page no longer links to /status, which needs a shop. Not done: submission text and submission, putting this on the live server.
 
 ## English only (28 Dec 2026)
 
