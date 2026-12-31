@@ -6,6 +6,7 @@ import { formatDateIST, formatINR } from "../format";
 import type { Integrations } from "../integrations/types";
 import { isPaypalPaid } from "../integrations/types";
 import { copyToNotion } from "../notion-copy";
+import { isSample } from "../store/sample";
 import { addJobOnce, getInvoice, updateInvoice } from "../store/invoices";
 import { getSettings } from "../store/settings";
 import { currentShop, tenantId } from "../tenant";
@@ -36,6 +37,7 @@ const day = (key: string) => formatDateIST(`${key}T12:00:00+05:30`);
 
 /** Why a message must not go out now, in the owner's words. Null = may go. */
 export function holdReason({ inv, customer }: Bill, kind: ReminderKind): string | null {
+  if (isSample(inv)) return "This is a sample bill";
   if (inv.status === "paid") return "Bill paid hai";
   if (inv.status === "cancelled") return "Bill cancel ho chuka hai";
   if (inv.status === "disputed") return "Bill par vivaad hai";
@@ -67,7 +69,7 @@ export async function planReminders(db: Db, now: Date): Promise<void> {
 
   for (const bill of await openBills(db)) {
     const { inv } = bill;
-    if (busy.has(inv.id) || bill.customer.pauseReason) continue;
+    if (busy.has(inv.id) || bill.customer.pauseReason || isSample(inv)) continue;
     // A promise is followed up the day after it.
     if (inv.pauseReason === "promise") {
       if (!inv.promisedOn || inv.promisedOn >= on) continue;

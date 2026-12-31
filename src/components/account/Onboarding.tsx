@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckIcon, WhatsappLogoIcon } from "@phosphor-icons/react";
+import { CheckIcon, StorefrontIcon, WhatsappLogoIcon } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AddCustomer } from "@/components/books/AddCustomer";
@@ -91,6 +91,7 @@ export function Onboarding({ initial, canChange }: { initial: OnboardingState; c
             <Next disabled={!customers.length} onNext={() => void go(4)} />
           </section>
         ) : null}
+        {step < 4 && !customers.length ? <LookAround /> : null}
         {step === 4 ? <FirstLink customers={customers} business={initial.business} onDone={() => void go(null)} /> : null}
       </div>
     </>
@@ -112,6 +113,41 @@ function Next({ disabled, onNext }: { disabled: boolean; onNext: () => void }) {
     <div className="mt-8 border-t border-rule pt-5">
       <Button variant="primary" size="lg" disabled={disabled} onClick={onNext}>{t("Aage badhein")}</Button>
     </div>
+  );
+}
+
+/** For someone who only wants to see the app: no Razorpay account, no typing. */
+function LookAround() {
+  const t = useT();
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  return (
+    <aside aria-labelledby="look-around" className="mt-8 rounded-bahi border border-rule bg-paper-sunk px-5 py-5">
+      <h2 id="look-around" className="text-[19px] font-bold text-ink">{t("Sirf dekhna hai?")}</h2>
+      <p className="mt-1 max-w-[58ch] text-[14.5px] text-ink-soft">{t("Razorpay ki zaroorat nahi. Hum banaye hue customers aur bills se bhari dukaan kholte hain. Isse kisi ko kuch nahi jaata.")}</p>
+      <Button
+        className="mt-4"
+        size="lg"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          setProblem(null);
+          void post("/api/shop", { do: "sample" }).then((r) => {
+            if (!r.ok) {
+              setBusy(false);
+              return setProblem(r.message);
+            }
+            router.replace("/");
+            router.refresh();
+          });
+        }}
+      >
+        <StorefrontIcon size={19} weight="bold" aria-hidden />
+        {busy ? t("Dukaan ban rahi hai") : t("Sample data se dekhein")}
+      </Button>
+      {problem ? <p role="alert" className="mt-3 text-[13.5px] text-blocked-ink">{t(problem)}</p> : null}
+    </aside>
   );
 }
 

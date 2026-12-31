@@ -48,6 +48,7 @@ Every external action runs through Swytchcode, so money never moves without poli
 - Owner alerts (28 Dec 2026): `guardrails/alerts.ts` `raiseAlert` / `alertStoppedCall` (called where something is stopped, never by the model), `alert-mail.ts` grouping and the Gmail call, `trigger.ts` the words that started the work (`withTrigger`). A new check that says no must call `raiseAlert`. Only `deliverAlerts` may pass the emergency stop.
 - New look (28 Dec 2026), wins over section 5: name Sayso (final, `brand.ts`; the translator swaps "Bahi" for it), deep green, pink and gold tokens under the old names, Baloo 2, `components/landing/` at `/` when signed out, `public/mascot/`, `home/MoneyCalendar.tsx`.
 - Language: English only on screen, in speech and in messages (Hindi is a choice); never show Hinglish. The Hinglish texts in the code stay the keys. Hinglish input is still understood. Sentences the server writes need a pattern in `src/locales/said.en.json`; `npm run check:text` fails without one. No technical words on owner screens: exit codes and rule ids only on `/attack` and receipts.
+- Sample shop (31 Dec 2026): `store/sample.ts` fills a new shop with made-up bills (`intentKey` starts with `sample-`), `home/SampleBanner.tsx` marks it on every page. Sample bills never get a reminder.
 - The Swytchcode CLI must be 2.28 or newer for the version-2 policies.
 
 - `src/lib/brand.ts` name, tagline, wordmark. `src/lib/format.ts` INR + IST formatting.

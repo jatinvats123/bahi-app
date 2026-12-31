@@ -833,5 +833,14 @@
  "{got} aaj aaya.": "{got} आज आया।",
  "{next} {day} ko aana hai.": "{next} {day} को आना है।",
  "{due} aana baaki hai.": "{due} आना बाकी है।",
- "Abhi kisi se paisa lena baaki nahi.": "अभी किसी से पैसा लेना बाकी नहीं।"
+ "Abhi kisi se paisa lena baaki nahi.": "अभी किसी से पैसा लेना बाकी नहीं।",
+ "Sample data.": "नमूना डेटा।",
+ "Ye customers aur bills banaye hue hain. Kisi ko kuch nahi jaata.": "ये ग्राहक और बिल बनाए हुए हैं। किसी को कुछ नहीं जाता।",
+ "Asli test payment link dekhein": "असली टेस्ट पेमेंट लिंक देखें",
+ "Is dukaan mein pehle se customers hain, isliye sample data nahi dala.": "इस दुकान में पहले से ग्राहक हैं, इसलिए नमूना डेटा नहीं डाला।",
+ "Sample dukaan taiyaar hai.": "नमूना दुकान तैयार है।",
+ "Sirf dekhna hai?": "सिर्फ देखना है?",
+ "Razorpay ki zaroorat nahi. Hum banaye hue customers aur bills se bhari dukaan kholte hain. Isse kisi ko kuch nahi jaata.": "Razorpay की ज़रूरत नहीं। हम बनाए हुए ग्राहकों और बिलों से भरी दुकान खोलते हैं। किसी को कुछ नहीं जाता।",
+ "Dukaan ban rahi hai": "दुकान बन रही है",
+ "Sample data se dekhein": "नमूना डेटा के साथ देखें"
 }
