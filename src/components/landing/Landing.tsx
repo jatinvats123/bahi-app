@@ -20,10 +20,10 @@ export function Landing() {
     <div className="bg-[#03231a] text-white">
       <header className="z-20 flex xl:absolute xl:inset-x-0 xl:top-0 items-center justify-between gap-4 px-5 py-5 sm:px-10 xl:px-14">
         <span className="font-serif text-[34px] leading-none font-extrabold tracking-[-0.05em]">{APP_NAME}</span>
-        <nav aria-label="Main" className="flex items-center gap-6 text-[16px] font-semibold">
-          <Link href="/attack" className="hidden underline-offset-4 hover:underline sm:inline">Try to fool it</Link>
-          <Link href="/pricing" className="hidden underline-offset-4 hover:underline sm:inline">Pricing</Link>
-          <Link href="/login" className="underline-offset-4 hover:underline">Sign in</Link>
+        <nav aria-label="Main" className="flex items-center gap-7 text-[19px] font-semibold sm:text-[21px]">
+          <Link href="/attack" className="hidden py-2 underline-offset-4 hover:underline sm:inline-block">Try to fool it</Link>
+          <Link href="/pricing" className="hidden py-2 underline-offset-4 hover:underline sm:inline-block">Pricing</Link>
+          <Link href="/login" className="inline-block py-2 underline-offset-4 hover:underline">Sign in</Link>
         </nav>
       </header>
 
